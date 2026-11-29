@@ -53,10 +53,6 @@
   color: #8B1A1A;
 }
 
-.stat-hours {
-  border-top: 6rpx solid #2563eb;
-}
-
 .stat-hours .stat-value {
   color: #2563eb;
 }

@@ -25,6 +25,9 @@ function busyClassOf(v) {
 Page({
   data: {
     shifts: [],
+    monthShifts: [],
+    termCount: 0,
+    monthLabel: '',
     weekDays: [],
     weekRange: '',
     stats: {
@@ -57,6 +60,21 @@ Page({
         slotId: s.slotId || s.slot,
         slotLabel: s.slotLabel || slotLabel(s.slotId || s.slot)
       }))
+      // 本月班次：只保留当前自然月的排班（原来的「我的班次」把整个学期都列出来了）
+      const now = new Date()
+      const monthKey = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0')
+      const monthShifts = shifts
+        .filter(s => s.date && s.date.slice(0, 7) === monthKey)
+        .map(s => ({
+          key: s.key,
+          date: s.date,
+          day: s.day,
+          slotId: s.slotId,
+          slotLabel: s.slotLabel,
+          dateLabel: s.date.slice(5).replace('-', '/'),
+          dayLabel: s.day || ''
+        }))
+      const monthLabel = (now.getMonth() + 1) + ' 月'
       const weekDays = (week.days || []).map(day => ({
         date: day.date,
         shortDate: day.shortDate || (day.date || '').slice(5).replace('-', '/'),
@@ -90,13 +108,20 @@ Page({
       const weekRange = week.weekStart && week.weekEnd
         ? week.weekStart.slice(5).replace('-', '/') + ' - ' + week.weekEnd.slice(5).replace('-', '/')
         : ''
+      // 我本周的班次数（只算本周区间内的）
+      const myWeekCount = (week.weekStart && week.weekEnd)
+        ? shifts.filter(s => s.date && s.date >= week.weekStart && s.date <= week.weekEnd).length
+        : 0
       this.setData({
         shifts,
+        monthShifts,
+        termCount: shifts.length,
+        monthLabel,
         weekDays,
         weekRange,
         stats: {
           totalSlots: totalSlots,
-          myCount: shifts.length,
+          myCount: myWeekCount,
           avgAll: avgAll,
           avgEmoji: avgEmojiOf(avgAll),
           pigImg: pigImgOf(avgAll),

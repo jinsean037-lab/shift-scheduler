@@ -3,7 +3,7 @@
   <view class="week-summary">
     <view class="ws-top">
       <view>
-        <view class="ws-title">本周排班</view>
+        <view class="ws-title">本周班表</view>
         <view class="ws-range">{{weekRange}} · 当前生效</view>
       </view>
       <view class="ws-badge {{stats.busyClass}}" wx:if="{{stats.avgAll}}">{{stats.avgEmoji}} {{stats.avgAll}}</view>
@@ -11,11 +11,11 @@
     <view class="ws-stats">
       <view class="ws-item">
         <view class="ws-val">{{stats.totalSlots}}</view>
-        <view class="ws-label">全部班次</view>
+        <view class="ws-label">本周总班次</view>
       </view>
       <view class="ws-item">
         <view class="ws-val">{{stats.myCount}}</view>
-        <view class="ws-label">我的班次</view>
+        <view class="ws-label">我本周值班</view>
       </view>
       <view class="ws-item">
         <view class="ws-val">
@@ -52,18 +52,20 @@
     </view>
   </view>
 
-  <!-- 我的班次 -->
+  <!-- 本月班次 -->
   <view class="card">
     <view class="card-head">
-      <view class="card-title"><view class="card-bar"></view>我的班次</view>
-      <view class="card-meta">{{shifts.length}} 个</view>
+      <view class="card-title"><view class="card-bar"></view>{{monthLabel}}班次</view>
+      <view class="card-meta">{{monthShifts.length}} 个</view>
     </view>
-    <view class="mine-chips" wx:if="{{shifts.length}}">
-      <view class="mine-chip" wx:for="{{shifts}}" wx:key="key">
-        <view class="mine-chip-date">{{item.date || item.day}}</view>
-        <view class="mine-chip-slot">{{item.slotLabel}}</view>
+    <view class="card-desc">下面是 {{monthLabel}}需要你值班的班次</view>
+    <view class="mine-chips" wx:if="{{monthShifts.length}}">
+      <view class="mine-chip" wx:for="{{monthShifts}}" wx:key="key">
+        <view class="mine-chip-date">{{item.dateLabel}}</view>
+        <view class="mine-chip-slot">{{item.dayLabel}} · {{item.slotLabel}}</view>
       </view>
     </view>
-    <view wx:else class="empty">暂无已确认班次</view>
+    <view wx:else class="empty">{{monthLabel}}暂无排班</view>
+    <view class="mine-term" wx:if="{{termCount > monthShifts.length}}">本学期累计 {{termCount}} 个班次</view>
   </view>
 </view>
