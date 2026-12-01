@@ -3657,6 +3657,58 @@ app.get('/api/worktime-claim/my-data', async (req, res) => {
   }
 })
 
+// 成员：单独确认例会参与（第一步）
+// 确认后重算工时（此时总工时已含例会工时），成员核对无误再做整体确认（第二步 submit）
+app.post('/api/worktime-claim/meetings', async (req, res) => {
+  try {
+    const { name, meetingsAttended } = req.body || {}
+    if (!name) return res.status(400).json({ ok: false, msg: '缺少name参数' })
+
+    const store = await readStore()
+    const wtc = store.workTimeClaim || { year: null, month: null, isOpen: false, submissions: {} }
+    if (!wtc.isOpen || !wtc.year || !wtc.month) {
+      return res.status(400).json({ ok: false, msg: '当前未开放工时申报' })
+    }
+
+    // 只接受本月已设置的例会 week，且只保留勾选为真的
+    const monthKey = `${wtc.year}-${String(wtc.month).padStart(2, '0')}`
+    const monthMeetings = (store.meetings && store.meetings[monthKey] && store.meetings[monthKey].weeks) || []
+    const validWeeks = new Set(monthMeetings.map(m => m.week))
+    const sanitized = {}
+    if (meetingsAttended && typeof meetingsAttended === 'object') {
+      Object.entries(meetingsAttended).forEach(([k, v]) => {
+        const wk = parseInt(k)
+        if (validWeeks.has(wk) && v) sanitized[wk] = true
+      })
+    }
+
+    const prev = wtc.submissions[name] || {}
+    wtc.submissions[name] = Object.assign({}, prev, {
+      name,
+      meetingsAttended: sanitized,
+      meetingsSubmittedAt: getBeijingDateTimeString()
+    })
+    store.workTimeClaim = wtc
+
+    // 重算工时（此时已含例会工时）
+    const workData = calculateMemberWorkTime(store, name, wtc.year, wtc.month)
+    wtc.submissions[name].totalHours = workData.totalHours
+    wtc.submissions[name].totalPay = workData.totalPay
+    wtc.submissions[name].workDays = workData.workDays
+
+    await writeStore({ workTimeClaim: wtc })
+    res.json({
+      ok: true,
+      msg: '例会参与已确认，工时已重新计算',
+      meetingHours: workData.meetings.reduce((s, m) => s + (m.attended ? (m.hours || 0) : 0), 0),
+      workData
+    })
+  } catch (e) {
+    console.error('[worktime-claim/meetings] error:', e)
+    res.status(500).json({ ok: false, msg: '服务器错误' })
+  }
+})
+
 // 成员：提交工时申报
 app.post('/api/worktime-claim/submit', async (req, res) => {
   try {
@@ -3698,6 +3750,7 @@ app.post('/api/worktime-claim/submit', async (req, res) => {
       totalPay: workData.totalPay,
       workDays: workData.workDays,
       meetingsAttended: sanitizedMeetings,
+      meetingsSubmittedAt: prev.meetingsSubmittedAt || '',
       submittedAt: getBeijingDateTimeString()
     }
     

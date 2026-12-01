@@ -1782,7 +1782,7 @@ body {
             <span>我的信息</span>
           </a>
           <a class="nav-item" data-page="worktime" id="navWorktime" onclick="switchTab('worktime')">
-          <span class="nav-icon">09</span><span>工时申报</span>
+          <span class="nav-icon">09</span><span>工时申报</span><span style="margin-left:auto;font-size:11px;color:#b8860b">小程序更方便</span>
         </a>
 
 
@@ -5642,7 +5642,8 @@ async function loadWorkTimeClaim() {
     
     if (!wtc.isOpen || !wtc.year || !wtc.month) {
       subtitle.textContent = '当前未开放工时申报';
-      content.innerHTML = '<div class="section-card"><p style="color:#999;font-size:14px;text-align:center;padding:30px">管理员尚未开启本月工时申报，请等待通知。</p></div>';
+      content.innerHTML = '<div class="section-card" style="border-left:4px solid #8B1A1A;background:#fdf7f7"><h3 style="color:#8B1A1A">📱 工时申报建议到小程序完成</h3><p style="color:#666;font-size:13px;margin-top:6px;line-height:1.7">网页端功能正在逐步迁移到「学工办助理排班」微信小程序。管理员开启申报后，可在手机上查看每日明细、先确认例会参与，再核对总工时并提交。</p><p style="color:#999;font-size:12px;margin-top:8px">本页面仍然可以继续使用。</p><div style="text-align:center;margin-top:10px"><img src="/wechat-mini-qr.png" alt="小程序码" style="width:132px;border-radius:10px;border:1px solid #f0e0e0"><div style="font-size:12px;color:#888;margin-top:6px">微信扫码进入小程序</div></div></div>'
+        + '<div class="section-card"><p style="color:#999;font-size:14px;text-align:center;padding:30px">管理员尚未开启本月工时申报，请等待通知。</p></div>';
       return;
     }
     
@@ -5667,6 +5668,24 @@ async function loadWorkTimeClaim() {
     
     // 渲染页面
     let html = '';
+
+    // v8.4：引导到微信小程序（网页端功能将逐步迁移）
+    html += '<div class="section-card" style="margin-bottom:16px;border-left:4px solid #8B1A1A;background:#fdf7f7">';
+    html += '<div style="display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap">';
+    html += '<div style="flex:1;min-width:260px">';
+    html += '<h3 style="color:#8B1A1A">📱 工时申报建议到小程序完成</h3>';
+    html += '<p style="color:#666;font-size:13px;margin-top:6px;line-height:1.7">';
+    html += '网页端功能正在逐步迁移到「学工办助理排班」微信小程序：<br>';
+    html += '· <b>打卡 / 签退</b>、<b>班次查询</b>、<b>换代班</b>、<b>工时申报</b>都在小程序里；<br>';
+    html += '· 工时申报支持在手机上查看每日明细、先确认例会参与，再核对总工时并提交。';
+    html += '</p>';
+    html += '<p style="color:#999;font-size:12px;margin-top:8px">本页面仍然可以继续使用，暂无截止时间。</p>';
+    html += '</div>';
+    html += '<div style="text-align:center">';
+    html += '<img src="/wechat-mini-qr.png" alt="小程序码" style="width:132px;border-radius:10px;border:1px solid #f0e0e0">';
+    html += '<div style="font-size:12px;color:#888;margin-top:6px">微信扫码进入小程序</div>';
+    html += '</div>';
+    html += '</div></div>';
     
     // 已提交提示
     if (submission) {
@@ -5750,6 +5769,10 @@ async function loadWorkTimeClaim() {
       // 实时汇总
       const meetingHoursTotal = meetings.filter(m => m.attended).reduce((s, m) => s + (m.hours || 0), 0)
       html += '<div style="margin-top:12px;padding:10px 14px;background:#f0f9ff;border-radius:6px;color:#0c4a6e;font-size:13px">已勾选 ' + meetings.filter(m => m.attended).length + ' / ' + meetings.length + ' 次例会，参会工时合计 <b>' + meetingHoursTotal.toFixed(1) + ' 小时</b></div>'
+      html += '<div style="margin-top:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">'
+      html += '<button class="quick-btn quick-btn-primary" onclick="confirmWorkTimeMeetings()">确认例会参与</button>'
+      html += '<span style="font-size:12px;color:#888">先确认例会，例会工时会重新计入总工时，再提交整体申报</span>'
+      html += '</div>'
       html += '</div>'
     }
 
@@ -6324,6 +6347,32 @@ function wtGoCheckin(dateStr) {
 
 function escapeHtml(s) {
   return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+// 成员端：单独确认例会参与（第一步）
+// 确认后例会工时立即计入总工时，成员核对无误再走 submitWorkTimeClaim() 整体确认
+async function confirmWorkTimeMeetings() {
+  const meetingsAttended = {}
+  document.querySelectorAll('.wt-meet-chk').forEach(cb => {
+    const wk = parseInt(cb.dataset.week)
+    if (!isNaN(wk)) meetingsAttended[wk] = cb.checked
+  })
+  try {
+    const res = await fetch(API + '/worktime-claim/meetings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: currentUser, meetingsAttended })
+    })
+    const data = await res.json()
+    if (data.ok) {
+      showToast(' ' + (data.msg || '例会参与已确认'))
+      loadWorkTimeClaim()
+    } else {
+      showToast(data.msg || '确认失败')
+    }
+  } catch (e) {
+    showToast('网络错误')
+  }
 }
 
 // 成员端：提交工时申报

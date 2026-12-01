@@ -3,6 +3,46 @@
   padding-bottom: 40rpx;
 }
 
+/* ===== 顶部流程状态 ===== */
+.ot-step {
+  border-radius: 16rpx;
+  padding: 20rpx 24rpx;
+  margin-bottom: 20rpx;
+}
+
+.ot-step.step1 {
+  background: #fff8e1;
+  border-left: 6rpx solid #d97706;
+}
+
+.ot-step.step2 {
+  background: #eff6ff;
+  border-left: 6rpx solid #2563eb;
+}
+
+.ot-step.step3 {
+  background: #e8f5e9;
+  border-left: 6rpx solid #15803d;
+}
+
+.ot-step.closed {
+  background: #f3f4f6;
+  border-left: 6rpx solid #9ca3af;
+}
+
+.ot-step-title {
+  font-size: 28rpx;
+  font-weight: 700;
+  color: #1f2937;
+}
+
+.ot-step-desc {
+  font-size: 22rpx;
+  color: #6b7280;
+  line-height: 1.6;
+  margin-top: 6rpx;
+}
+
 /* ===== 工时汇总 ===== */
 .ot-hero {
   display: flex;
@@ -265,6 +305,25 @@
   width: 100%;
   font-size: 29rpx;
   letter-spacing: 2rpx;
+}
+
+.ot-claim-btn {
+  width: 100%;
+  margin-top: 18rpx;
+  font-size: 29rpx;
+  letter-spacing: 2rpx;
+}
+
+.ot-claim-btn.disabled {
+  background: #e5e7eb;
+  color: #9ca3af;
+}
+
+.ot-hint {
+  margin-top: 12rpx;
+  font-size: 21rpx;
+  color: #a6adb6;
+  text-align: center;
 }
 
 .ot-closed {

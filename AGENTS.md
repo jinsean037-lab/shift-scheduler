@@ -556,6 +556,46 @@ NaN
 - 本地跑 `node backend/server.js` 时依赖从 `backend/node_modules` 解析；**新 clone 后要先 `cd backend && npm install`**
 - 小程序端改完要在微信开发者工具里重新上传/预览
 
+## 工时申报两步确认 + 网页端小程序引导（v8.5，2026-12-01）
+
+### 1. 为什么拆成两步
+
+- 原流程：勾选例会 → 一键提交 → 总工时才变。用户反馈「勾选之后总工时不变，很奇怪」
+- 现在：**第 1 步先单独确认例会**（工时立刻重算并显示）→ **第 2 步再整体确认总工时**
+- 后端用两个时间戳区分：`meetingsSubmittedAt`（例会已确认）/ `submittedAt`（总工时已整体确认）
+
+### 2. 后端新增 `POST /api/worktime-claim/meetings`
+
+- body：`{ name, meetingsAttended }`
+- 行为：按 `store.meetings[年月].weeks` 校验 week → 保存 `meetingsAttended` + `meetingsSubmittedAt` →
+  **重算** `calculateMemberWorkTime`（此时总工时含例会工时）→ 更新 `totalHours/totalPay/workDays` → 返回 `workData`
+- **不写 `submittedAt`**（表示总工时还没整体确认）
+- 其它字段（银行卡/学号/宿舍/电话）用 `Object.assign({}, prev, {...})` 保留
+- `POST /api/worktime-claim/submit`（整体确认）现在也会保留 `prev.meetingsSubmittedAt`
+
+### 3. 小程序端（`pages/overtime/overtime`）
+
+- 顶部新增**流程状态条**（`.ot-step`）：
+  - 橙「第 1 步：先确认例会参与」→ 蓝「第 2 步：核对并确认总工时」→ 绿「本月工时申报已确认」
+- 例会卡底部按钮「确认例会参与」→ 调 `/worktime-claim/meetings` → 刷新后总工时立刻变化
+- 本月工时卡底部按钮「确认本月总工时」→ 调 `/worktime-claim/submit`
+  - **例会未确认时按钮置灰**，且 `submitClaim()` 里也会拦一道（`请先确认例会参与，再确认总工时`）
+- 「已提交」判断从 `!!submission` 改成 `!!(submission && submission.submittedAt)`
+
+### 4. 网页端
+
+- 工时申报页顶部新增**小程序引导卡**（浅粉底 + 左侧深红竖条 + 右侧 `wechat-mini-qr.png` 小程序码）
+  - 未开放申报的分支也显示引导卡
+- 侧边栏「工时申报」后面加了「小程序更方便」小字
+- 例会区块底部加「确认例会参与」按钮 → `confirmWorkTimeMeetings()` → 调同一个新接口
+- 打卡页原本就有小程序引导（维护卡片），没重复加
+
+### 踩坑
+
+- `calculateMemberWorkTime` 是从 `store.workTimeClaim.submissions[name].meetingsAttended` 读例会勾选的，
+  所以**必须先写入勾选再重算**，否则算出来还是旧的
+- 小程序端 `setData` 不能用对象展开（ES2018），`Object.assign` 也要拆字段
+
 ## 工时申报页（v8.4，2026-12-01，**按网页端 worktime-claim 流程重做**）
 
 > v8.3 这版做成了「补报记录列表」，方向错了：用户要的是**工时汇总 + 每日明细 + 例会勾选**，而不是补报流水。

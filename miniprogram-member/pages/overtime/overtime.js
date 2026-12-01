@@ -38,6 +38,8 @@ Page({
     monthLabel: '',
     submitted: false,
     submittedAt: '',
+    meetingConfirmed: false,
+    meetingSubmittedAt: '',
     // 汇总
     totalHours: 0,
     totalPay: 0,
@@ -165,8 +167,10 @@ Page({
 
       const submission = (mine && mine.submission) || null
       this.setData({
-        submitted: !!submission,
+        submitted: !!(submission && submission.submittedAt),
         submittedAt: (submission && submission.submittedAt) || '',
+        meetingConfirmed: !!(submission && submission.meetingsSubmittedAt),
+        meetingSubmittedAt: (submission && submission.meetingsSubmittedAt) || '',
         totalHours: round1(wd.totalHours),
         totalPay: wd.totalPay || 0,
         workDays: wd.workDays || 0,
@@ -259,11 +263,38 @@ Page({
     }
   },
 
+  // ========== 第一步：单独确认例会参与 ==========
+  async confirmMeetings() {
+    const user = requireUser()
+    if (!user) return
+    if (!this.data.isOpen) return toast('当前未开放工时申报')
+    const meetingsAttended = {}
+    Object.keys(this.data.attendedMap).forEach(k => {
+      if (this.data.attendedMap[k]) meetingsAttended[k] = true
+    })
+    try {
+      const data = await request('/worktime-claim/meetings', {
+        method: 'POST',
+        data: { name: user.name, meetingsAttended: meetingsAttended }
+      })
+      if (data && data.ok) {
+        toast(data.msg || '例会参与已确认', 'success')
+        this.loadAll()
+      } else {
+        toast((data && data.msg) || '确认失败')
+      }
+    } catch (e) {
+      toast(e.message || '确认失败')
+    }
+  },
+
+  // ========== 第二步：整体确认总工时 ==========
   async submitClaim() {
     const user = requireUser()
     if (!user) return
     const { isOpen, meetings, attendedMap } = this.data
     if (!isOpen) return toast('当前未开放工时申报')
+    if (!this.data.meetingConfirmed) return toast('请先确认例会参与，再确认总工时')
     const meetingsAttended = {}
     Object.keys(attendedMap).forEach(k => {
       if (attendedMap[k]) meetingsAttended[k] = true

@@ -1,4 +1,22 @@
 <view class="page ot-page">
+  <!-- 流程状态 -->
+  <view class="ot-step step1" wx:if="{{isOpen && !meetingConfirmed}}">
+    <view class="ot-step-title">第 1 步：先确认例会参与</view>
+    <view class="ot-step-desc">在下方「例会参与」里勾选你实际参加的例会并确认，例会工时会计入总工时</view>
+  </view>
+  <view class="ot-step step2" wx:elif="{{isOpen && meetingConfirmed && !submitted}}">
+    <view class="ot-step-title">第 2 步：核对并确认总工时</view>
+    <view class="ot-step-desc">上方总工时已包含例会工时，核对无误后点「确认本月总工时」完成申报</view>
+  </view>
+  <view class="ot-step step3" wx:elif="{{submitted}}">
+    <view class="ot-step-title">本月工时申报已确认</view>
+    <view class="ot-step-desc">提交时间 {{submittedAt}}，如需修改请重新确认</view>
+  </view>
+  <view class="ot-step closed" wx:else>
+    <view class="ot-step-title">当前未开放工时申报</view>
+    <view class="ot-step-desc">管理员开启后即可在这里确认例会并提交总工时</view>
+  </view>
+
   <!-- 本月工时汇总 -->
   <view class="card">
     <view class="card-head">
@@ -35,6 +53,10 @@
       </view>
     </view>
     <view class="ot-rate">按 25 元/小时计算，预计薪酬 = 总工时 × 25</view>
+    <button class="btn btn-main ot-claim-btn {{meetingConfirmed ? '' : 'disabled'}}" wx:if="{{isOpen}}" bindtap="submitClaim">
+      {{submitted ? '重新确认本月总工时' : '确认本月总工时'}}
+    </button>
+    <view class="ot-hint" wx:if="{{isOpen && !meetingConfirmed}}">需先完成第 1 步的例会确认</view>
   </view>
 
   <!-- 每日明细 -->
@@ -85,9 +107,11 @@
       </view>
     </view>
     <view wx:else class="empty">本月暂未设置例会</view>
-    <button class="btn btn-main ot-submit" wx:if="{{isOpen}}" bindtap="submitClaim">提交本月工时申报</button>
-    <view wx:else class="ot-closed">当前未开放工时申报</view>
-    <view class="ot-submitted" wx:if="{{submitted}}">已提交（{{submittedAt}}）</view>
+    <button class="btn btn-second ot-claim-btn" wx:if="{{isOpen && meetings.length}}" bindtap="confirmMeetings">
+      {{meetingConfirmed ? '重新确认例会参与' : '确认例会参与'}}
+    </button>
+    <view class="ot-hint" wx:if="{{meetingConfirmed}}">例会已于 {{meetingSubmittedAt}} 确认，总工时已重新计算</view>
+    <view class="ot-hint" wx:elif="{{isOpen && meetings.length}}">确认后例会工时会计入总工时，再回上方确认总工时</view>
   </view>
 
   <!-- 待处理 -->
