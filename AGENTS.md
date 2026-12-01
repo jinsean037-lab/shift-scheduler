@@ -556,6 +556,65 @@ NaN
 - 本地跑 `node backend/server.js` 时依赖从 `backend/node_modules` 解析；**新 clone 后要先 `cd backend && npm install`**
 - 小程序端改完要在微信开发者工具里重新上传/预览
 
+## 工时申报页（v8.4，2026-12-01，**按网页端 worktime-claim 流程重做**）
+
+> v8.3 这版做成了「补报记录列表」，方向错了：用户要的是**工时汇总 + 每日明细 + 例会勾选**，而不是补报流水。
+> 补报/补签退只是其中「待处理」提醒的一部分。下面是 v8.4 的最终形态。
+
+### 1. 页面结构（`pages/overtime/overtime`，tabBar 第 5 项「申报」）
+
+- **本月工时卡**：总工时 + 预计薪酬（两个大数）+ 值班天数 / 打卡班次 / 补报小时 / 例会工时（四个小数）
+  - 薪酬口径 25 元/小时（和后端 `calculateMemberWorkTime` 一致）
+- **值班明细卡**：哪几天值了班、每班几点到几点、当天合计多少工时
+  - 每行 = 日期块 + 打卡时段（`10:03-11:59、16:02-17:51`）+ 标签（补报 / 含补签退 / 补报待处理）+ 当天工时 + 状态
+  - 状态直接用后端 `daily[].status`：`completed` 已打卡 / `incomplete` 未签退 / `overtime` 补报 / `overtime-pending` 补报待审 / `absent` 缺勤
+- **例会参与卡**：勾选本月实际参加的例会（按管理员设定时长计入工时）+「提交本月工时申报」按钮
+- **待处理卡**：还没审核通过的**补报**和**补签退**列表 + 「提交工作补报」按钮（补报申请入口放在这里）
+
+### 2. 用的后端接口（大部分本来就有）
+
+- `GET /api/worktime-claim/status` → `{ workTimeClaim: { year, month, isOpen } }`
+  - **月份以这里为准**，不要用「当前月」：线上当前申报期是 2026 年 11 月
+- `GET /api/worktime-claim/my-data?name=` → `{ isOpen, year, month, workData, submission }`
+  - `workData.daily[]` = `{ date, weekday, isToday, scheduled[], checkinSlots[{in,out,supp}], approvedOvertimes[], pendingOvertimes[], totalHours, status }`
+  - `workData.meetings[]` = `{ week, date, hours, attended }`
+- `GET /api/meetings?year&month&name=` → `{ weeks, attended }`
+- `POST /api/worktime-claim/submit` → `{ name, meetingsAttended }`
+- `GET /api/overtime?name=` → 我的补报（含 pending/rejected）
+- `GET /api/supp-checkouts/mine?name=` → **新增**，我的补签退
+
+### 3. 后端改动（3 处）
+
+1. `POST /api/worktime-claim/submit` 改成**未传的字段保留原值**
+   （原来 `bankAccount: bankAccount || ''` 会把小程序没传的银行卡/学号/宿舍/电话清空）
+2. `GET /api/worktime-claim/my-data` 在**未开放申报时也返回 `workData`**
+   （原来直接 return `isOpen:false`，成员就看不到任何明细了；现在用当前年月算，只是不给 `submission`）
+3. 新增 `GET /api/supp-checkouts/mine?name=`（成员查自己的补签退）
+   - 注意 `GET /api/supp-checkouts` 仍是**管理员**接口（中间件 401），新路径不受影响
+
+### 4. 已知口径与坑
+
+- **例会勾选只有管理员设了当月例会才生效**：`submit` 里会按 `store.meetings[年月].weeks` 校验 week，没设过的勾选会被丢掉
+  - 线上 11 月有 1 次例会（11-22，8 小时），12 月还没设 → 小程序显示「本月暂未设置例会」
+- 工时申报**没有审核环节**，提交即生效；只有补报 / 补签退才需要管理员审核
+- `calculateMemberWorkTime` 里补报小时和打卡时长是分开算的，明细行的 `totalHours` 才是当天合计
+
+### 5. 旧版遗留（v8.3 的「补报流水」页面已整体重写）
+
+- `utils/api.js` 的 `getOvertimes(name)` 保留着，页面里直接用 `request()` 调
+
+### 3. 打卡页调整
+
+- 打卡页的「工作补报」ghost 按钮 → 改成「工时申报」，`wx.switchTab` 跳到新页
+- 打卡页里旧的补报弹层、`otVisible/otDate/otHours/otContent/submittingOt` 状态、`openOtForm/submitOt` 等方法、`reportOvertime` import 全部删掉（避免两处表单维护）
+- 「补签退」仍留在打卡页（那是另一回事：补签到时间）
+
+### 踩坑
+
+- 小程序端**不要用对象展开 `...s`**（ES2018，小程序 es6 转换只处理 ES6）
+- tabBar 页之间跳转要用 `wx.switchTab`，不能用 `wx.navigateTo`
+- 弹层类名（`.modal-mask` 等）是**页面级样式**，新页面要自己复制一份，不能直接继承 index.wxss
+
 ## 班次页口径优化 + 打卡页细节（v8.2，2026-11-29）
 
 ### 1. 删掉工时数字上方的蓝线

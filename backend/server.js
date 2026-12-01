@@ -3628,7 +3628,12 @@ app.get('/api/worktime-claim/my-data', async (req, res) => {
     const wtc = store.workTimeClaim || { year: null, month: null, isOpen: false, submissions: {} }
     
     if (!wtc.isOpen || !wtc.year || !wtc.month) {
-      return res.json({ ok: true, isOpen: false, msg: '当前未开放工时申报' })
+      // 未开放申报时仍然返回工时明细，成员随时能查看（只是不能提交）
+      const now = new Date()
+      const year = wtc.year || now.getFullYear()
+      const month = wtc.month || (now.getMonth() + 1)
+      const workData = calculateMemberWorkTime(store, name, year, month)
+      return res.json({ ok: true, isOpen: false, year, month, workData, submission: null })
     }
     
     // 计算该成员在指定月份的工作时间
@@ -3680,14 +3685,15 @@ app.post('/api/worktime-claim/submit', async (req, res) => {
       })
     }
     
-    // 保存提交
+    // 保存提交（未传的字段保留原值，避免小程序端只传例会勾选时把其它信息清空）
+    const prev = wtc.submissions[name] || {}
     wtc.submissions[name] = {
       name,
-      bankAccount: bankAccount || '',
-      department: department || '岭南学院',
-      studentId: studentId || '',
-      dorm: dorm || '',
-      phone: phone || '',
+      bankAccount: bankAccount !== undefined && bankAccount !== null ? bankAccount : (prev.bankAccount || ''),
+      department: department || prev.department || '岭南学院',
+      studentId: studentId !== undefined && studentId !== null ? studentId : (prev.studentId || ''),
+      dorm: dorm !== undefined && dorm !== null ? dorm : (prev.dorm || ''),
+      phone: phone !== undefined && phone !== null ? phone : (prev.phone || ''),
       totalHours: workData.totalHours,
       totalPay: workData.totalPay,
       workDays: workData.workDays,
@@ -4424,6 +4430,19 @@ app.get('/api/supp-checkouts', async (req, res) => {
   try {
     const store = await readStore()
     res.json({ ok: true, list: store.suppCheckouts || [] })
+  } catch (e) { res.json({ ok: false, msg: '服务器错误' }) }
+})
+
+// 成员：查询自己的补签退申请（小程序「工时申报」页提醒用）
+app.get('/api/supp-checkouts/mine', async (req, res) => {
+  try {
+    const name = req.query.name
+    if (!name) return res.status(400).json({ ok: false, msg: '缺少name参数' })
+    const store = await readStore()
+    const list = (store.suppCheckouts || [])
+      .filter(c => c.name === name)
+      .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+    res.json({ ok: true, list })
   } catch (e) { res.json({ ok: false, msg: '服务器错误' }) }
 })
 

@@ -1,4 +1,4 @@
-const { request, requireUser, toast, slotLabel, getLocation, rateShift, deleteShiftRating, suppCheckout, reportOvertime } = require('../../utils/api')
+const { request, requireUser, toast, slotLabel, getLocation, rateShift, deleteShiftRating, suppCheckout } = require('../../utils/api')
 
 function currentUserName() {
   const u = requireUser()
@@ -74,13 +74,7 @@ Page({
     suppDate: '',
     suppTime: '17:30',
     suppReason: '',
-    submittingSupp: false,
-    // v7.6 工作补报
-    otVisible: false,
-    otDate: '',
-    otHours: '',
-    otContent: '',
-    submittingOt: false
+    submittingSupp: false
   },
   onShow() {
     const user = requireUser()
@@ -341,51 +335,11 @@ Page({
     }
   },
 
-  // ========== v7.6 工作补报 ==========
-  openOtForm() {
-    this.setData({ otVisible: true, otDate: todayStr(), otHours: '', otContent: '' })
+  // ========== v8.3 工时申报：已独立成页，这里只做跳转 ==========
+  goOvertime() {
+    wx.switchTab({ url: '/pages/overtime/overtime' })
   },
-  closeOtForm() {
-    this.setData({ otVisible: false })
-  },
-  onOtDateChange(e) {
-    this.setData({ otDate: e.detail.value })
-  },
-  onOtHoursInput(e) {
-    this.setData({ otHours: e.detail.value })
-  },
-  onOtContentInput(e) {
-    this.setData({ otContent: e.detail.value })
-  },
-  async submitOt() {
-    const user = requireUser()
-    if (!user) return
-    const { otDate, otHours, otContent } = this.data
-    if (!otDate) return toast('请选择日期')
-    const h = parseFloat(otHours)
-    if (!h || h <= 0) return toast('请填写有效的工作时长')
-    if (h > 24) return toast('工作时长不能超过 24 小时')
-    if (!otContent || !otContent.trim()) return toast('请填写工作内容')
-    this.setData({ submittingOt: true })
-    try {
-      const data = await reportOvertime({
-        name: user.name,
-        date: otDate,
-        hours: h,
-        content: otContent.trim()
-      })
-      if (data && data.ok) {
-        this.setData({ otVisible: false })
-        toast(data.msg || '补报申请已提交，等待管理员审核', 'success')
-      } else {
-        toast((data && data.msg) || '提交失败')
-      }
-    } catch (e) {
-      toast(e.message || '提交失败')
-    } finally {
-      this.setData({ submittingOt: false })
-    }
-  },
+
   // v7.9：签到 / 签退成功的小猪庆祝动画
   showCelebrate(type) {
     const cfg = type === 'checkout'

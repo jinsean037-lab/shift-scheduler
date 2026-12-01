@@ -3,6 +3,7 @@
     "pages/login/login",
     "pages/index/index",
     "pages/shifts/shifts",
+    "pages/overtime/overtime",
     "pages/exchange/exchange",
     "pages/profile/profile",
     "pages/subscribe/subscribe"
@@ -26,6 +27,10 @@
       {
         "pagePath": "pages/shifts/shifts",
         "text": "班次"
+      },
+      {
+        "pagePath": "pages/overtime/overtime",
+        "text": "申报"
       },
       {
         "pagePath": "pages/exchange/exchange",

@@ -1,0 +1,147 @@
+<view class="page ot-page">
+  <!-- 本月工时汇总 -->
+  <view class="card">
+    <view class="card-head">
+      <view class="card-title"><view class="card-bar"></view>本月工时</view>
+      <view class="card-meta">{{monthLabel}}</view>
+    </view>
+    <view class="ot-hero">
+      <view class="ot-hero-item">
+        <view class="ot-hero-val">{{totalHours}}<text class="ot-hero-unit">h</text></view>
+        <view class="ot-hero-label">总工时</view>
+      </view>
+      <view class="ot-hero-sep"></view>
+      <view class="ot-hero-item">
+        <view class="ot-hero-val pay">{{totalPay}}<text class="ot-hero-unit">元</text></view>
+        <view class="ot-hero-label">预计薪酬</view>
+      </view>
+    </view>
+    <view class="ot-break">
+      <view class="ot-break-item">
+        <view class="ot-break-val">{{workDays}}</view>
+        <view class="ot-break-label">值班天数</view>
+      </view>
+      <view class="ot-break-item">
+        <view class="ot-break-val">{{checkinCount}}</view>
+        <view class="ot-break-label">打卡班次</view>
+      </view>
+      <view class="ot-break-item">
+        <view class="ot-break-val">{{overtimeHours}}</view>
+        <view class="ot-break-label">补报小时</view>
+      </view>
+      <view class="ot-break-item">
+        <view class="ot-break-val">{{meetingHours}}</view>
+        <view class="ot-break-label">例会工时</view>
+      </view>
+    </view>
+    <view class="ot-rate">按 25 元/小时计算，预计薪酬 = 总工时 × 25</view>
+  </view>
+
+  <!-- 每日明细 -->
+  <view class="card">
+    <view class="card-head">
+      <view class="card-title"><view class="card-bar"></view>值班明细</view>
+      <view class="card-meta">{{days.length}} 天</view>
+    </view>
+    <view class="card-desc">哪几天值了班、每班几点到几点、当天合计多少工时</view>
+    <view class="ot-days" wx:if="{{days.length}}">
+      <view class="ot-day" wx:for="{{days}}" wx:key="key">
+        <view class="ot-day-left">
+          <view class="ot-day-date">{{item.dateLabel}}</view>
+          <view class="ot-day-week">{{item.weekday}}<text wx:if="{{item.isToday}}" class="ot-today">今天</text></view>
+        </view>
+        <view class="ot-day-main">
+          <view class="ot-day-slot" wx:if="{{item.slotText}}">{{item.slotText}}</view>
+          <view class="ot-day-slot none" wx:else>无打卡记录</view>
+          <view class="ot-day-tags">
+            <text class="ot-tag supp" wx:if="{{item.suppText}}">{{item.suppText}}</text>
+            <text class="ot-tag ot" wx:if="{{item.otText}}">{{item.otText}}</text>
+            <text class="ot-tag pend" wx:if="{{item.pendingOt}}">补报待处理</text>
+          </view>
+        </view>
+        <view class="ot-day-right">
+          <view class="ot-day-hours">{{item.totalHours}}h</view>
+          <view class="ot-status {{item.status}}">{{item.statusText}}</view>
+        </view>
+      </view>
+    </view>
+    <view wx:else class="empty">本月还没有值班记录</view>
+  </view>
+
+  <!-- 例会参与 -->
+  <view class="card">
+    <view class="card-head">
+      <view class="card-title"><view class="card-bar"></view>例会参与</view>
+      <view class="card-meta" wx:if="{{meetings.length}}">已选 {{meetingSelected}} 次 · {{meetingSelectedHours}}h</view>
+    </view>
+    <view class="card-desc" wx:if="{{meetings.length}}">勾选你实际参加的例会，按管理员设定的时长计入工时</view>
+    <view class="ot-meetings" wx:if="{{meetings.length}}">
+      <view class="ot-meeting {{m.attended ? 'on' : ''}}" wx:for="{{meetings}}" wx:for-item="m" wx:key="week" data-week="{{m.week}}" bindtap="toggleMeeting">
+        <view class="ot-check"><text wx:if="{{m.attended}}">✓</text></view>
+        <view class="ot-meeting-main">
+          <view class="ot-meeting-date">第 {{m.week}} 周例会 · {{m.dateLabel}}</view>
+          <view class="ot-meeting-sub">计入 {{m.hours}} 小时</view>
+        </view>
+      </view>
+    </view>
+    <view wx:else class="empty">本月暂未设置例会</view>
+    <button class="btn btn-main ot-submit" wx:if="{{isOpen}}" bindtap="submitClaim">提交本月工时申报</button>
+    <view wx:else class="ot-closed">当前未开放工时申报</view>
+    <view class="ot-submitted" wx:if="{{submitted}}">已提交（{{submittedAt}}）</view>
+  </view>
+
+  <!-- 待处理 -->
+  <view class="card">
+    <view class="card-head">
+      <view class="card-title"><view class="card-bar"></view>待处理</view>
+      <view class="card-meta">{{pendingOvertimes.length + pendingSuppCheckouts.length}} 条</view>
+    </view>
+    <view class="card-desc">还没审核通过的补报和补签退，处理完这里的工时才算最终结果</view>
+    <view class="ot-pend" wx:if="{{pendingOvertimes.length || pendingSuppCheckouts.length}}">
+      <view class="ot-pend-item" wx:for="{{pendingOvertimes}}" wx:key="id">
+        <view class="ot-pend-type">补报</view>
+        <view class="ot-pend-main">
+          <view class="ot-pend-title">{{item.dateLabel}} · {{item.title}}</view>
+          <view class="ot-pend-desc">{{item.desc}}</view>
+        </view>
+        <view class="ot-status {{item.status}}">{{item.statusText}}</view>
+      </view>
+      <view class="ot-pend-item" wx:for="{{pendingSuppCheckouts}}" wx:key="id">
+        <view class="ot-pend-type supp">补签退</view>
+        <view class="ot-pend-main">
+          <view class="ot-pend-title">{{item.dateLabel}} · {{item.title}}</view>
+          <view class="ot-pend-desc">{{item.desc}}</view>
+        </view>
+        <view class="ot-status {{item.status}}">{{item.statusText}}</view>
+      </view>
+    </view>
+    <view wx:else class="empty">没有待处理的补报或补签退</view>
+    <button class="btn btn-second ot-apply" bindtap="openOtForm">提交工作补报</button>
+  </view>
+
+  <!-- 补报表单 -->
+  <view class="modal-mask" wx:if="{{otFormVisible}}" bindtap="closeOtForm">
+    <view class="modal-box" catchtap="noop">
+      <view class="modal-title">提交工作补报</view>
+      <view class="modal-tip">上报老师额外安排、不在值班表里的工作时间，提交后等待管理员审核。</view>
+      <view class="field">
+        <view class="label">日期</view>
+        <picker mode="date" value="{{otDate}}" bindchange="onOtDateChange">
+          <view class="picker">{{otDate}}</view>
+        </picker>
+      </view>
+      <view class="field">
+        <view class="label">时长（小时）</view>
+        <input class="input" type="digit" value="{{otHours}}" bindinput="onOtHoursInput" placeholder="如：2" placeholder-class="input-placeholder" />
+      </view>
+      <view class="field">
+        <view class="label">工作内容</view>
+        <textarea class="textarea" value="{{otContent}}" bindinput="onOtContentInput" placeholder="简要描述工作内容..." placeholder-class="textarea-placeholder"></textarea>
+      </view>
+      <view class="modal-actions">
+        <button class="btn btn-second" bindtap="closeOtForm">取消</button>
+        <button class="btn btn-main" loading="{{submittingOt}}" bindtap="submitOt">提交申请</button>
+      </view>
+    </view>
+  </view>
+</view>

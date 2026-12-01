@@ -153,6 +153,11 @@ async function suppCheckout(payload) {
 async function reportOvertime(payload) {
   return request('/overtime', { method: 'POST', data: payload })
 }
+
+// v8.3：我的工时申报记录（明细查询）
+async function getOvertimes(name) {
+  return request('/overtime?name=' + encodeURIComponent(name))
+}
 function getLocation() {
   return new Promise((resolve, reject) => {
     wx.getLocation({
@@ -177,5 +182,6 @@ module.exports = {
   getMyRatings,
   deleteShiftRating,
   suppCheckout,
-  reportOvertime
+  reportOvertime,
+  getOvertimes
 }
