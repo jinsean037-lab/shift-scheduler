@@ -556,6 +556,35 @@ NaN
 - 本地跑 `node backend/server.js` 时依赖从 `backend/node_modules` 解析；**新 clone 后要先 `cd backend && npm install`**
 - 小程序端改完要在微信开发者工具里重新上传/预览
 
+## 工时申报提交前校验个人信息（v8.6，2026-12-01）
+
+### 1. 后端 `POST /api/worktime-claim/submit` 加了必填校验
+
+- 必填项：**银行账号 / 学号 / 联系电话**（教务与财务打款要用）
+- 缺任意一项 → 返回 `{ ok:false, needProfile:true, missing:[...], msg:'请先完善个人信息（…）' }`
+- 取值优先级改成：**本次请求 > `store.memberProfiles[name]` > 上一次 submission**
+  - 小程序端只传 `meetingsAttended`，个人信息会自动从「我的信息」里回填进申报记录
+  - 之前小程序提交出来的 submission 里 bankAccount 等是空的（管理员导出考勤表会没数据）
+
+### 2. 小程序端
+
+- `pages/overtime/overtime` 加载时多拉一个 `GET /api/member/profile`，算出缺哪几项
+  - 缺 → 顶部显示红色提示卡「请先完善个人信息 / 还缺：银行账号、学号、联系电话」+「去「我的」完善」按钮
+  - 「确认本月总工时」按钮置灰；即便点到了，`submitClaim()` 里也会弹 `wx.showModal` 引导跳「我的」
+- 后端返回 `needProfile` 时同样弹窗引导
+- 「确认例会」这一步**不要求**个人信息（例会确认只算工时，与打款信息无关）
+- `pages/profile`：基础信息卡加说明「银行账号 / 学号 / 联系电话为必填」，保存后 toast 提示还缺什么 / 已完善可回申报页提交
+
+### 3. 跳转方式
+
+- 申报页 → 「我的」是 tabBar 页，用 `wx.switchTab`
+- 从「我的」切回「申报」时，`onShow` 会重新拉数据，提示卡自动消失、按钮自动恢复可点
+
+### 踩坑
+
+- `store.memberProfiles` 与 `workTimeClaim.submissions` 是两份数据，提交时要合并，否则只在一处填了信息另一处还是空的
+- `GET /api/member/profile` 本身已经会从旧 submission 回填（兼容历史），但反过来不会 —— 所以提交时必须主动回填
+
 ## 工时申报两步确认 + 网页端小程序引导（v8.5，2026-12-01）
 
 ### 1. 为什么拆成两步

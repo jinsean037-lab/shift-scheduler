@@ -3,6 +3,34 @@
   padding-bottom: 40rpx;
 }
 
+/* ===== 个人信息不完整提醒 ===== */
+.ot-profile-tip {
+  background: #fff1f2;
+  border: 1rpx solid #fecdd3;
+  border-radius: 16rpx;
+  padding: 22rpx 24rpx;
+  margin-bottom: 20rpx;
+}
+
+.ot-profile-title {
+  font-size: 28rpx;
+  font-weight: 700;
+  color: #b91c1c;
+}
+
+.ot-profile-desc {
+  font-size: 22rpx;
+  color: #9f1239;
+  line-height: 1.6;
+  margin-top: 8rpx;
+}
+
+.ot-tip-btn {
+  width: 100%;
+  margin-top: 18rpx;
+  font-size: 26rpx;
+}
+
 /* ===== 顶部流程状态 ===== */
 .ot-step {
   border-radius: 16rpx;

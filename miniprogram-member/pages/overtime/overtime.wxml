@@ -17,6 +17,13 @@
     <view class="ot-step-desc">管理员开启后即可在这里确认例会并提交总工时</view>
   </view>
 
+  <!-- 个人信息不完整提醒 -->
+  <view class="ot-profile-tip" wx:if="{{profileMissing.length}}">
+    <view class="ot-profile-title">请先完善个人信息</view>
+    <view class="ot-profile-desc">还缺：{{profileMissingText}}。补齐后才能提交工时申报（银行账号用于劳务报酬打款）</view>
+    <button class="btn btn-second ot-tip-btn" bindtap="goProfile">去「我的」完善</button>
+  </view>
+
   <!-- 本月工时汇总 -->
   <view class="card">
     <view class="card-head">
@@ -53,10 +60,11 @@
       </view>
     </view>
     <view class="ot-rate">按 25 元/小时计算，预计薪酬 = 总工时 × 25</view>
-    <button class="btn btn-main ot-claim-btn {{meetingConfirmed ? '' : 'disabled'}}" wx:if="{{isOpen}}" bindtap="submitClaim">
+    <button class="btn btn-main ot-claim-btn {{meetingConfirmed && !profileMissing.length ? '' : 'disabled'}}" wx:if="{{isOpen}}" bindtap="submitClaim">
       {{submitted ? '重新确认本月总工时' : '确认本月总工时'}}
     </button>
-    <view class="ot-hint" wx:if="{{isOpen && !meetingConfirmed}}">需先完成第 1 步的例会确认</view>
+    <view class="ot-hint" wx:if="{{isOpen && profileMissing.length}}">需先完善个人信息</view>
+    <view class="ot-hint" wx:elif="{{isOpen && !meetingConfirmed}}">需先完成第 1 步的例会确认</view>
   </view>
 
   <!-- 每日明细 -->

@@ -40,6 +40,9 @@ Page({
     submittedAt: '',
     meetingConfirmed: false,
     meetingSubmittedAt: '',
+    // 个人信息完整性（银行账号 / 学号 / 联系电话 为必填）
+    profileMissing: [],
+    profileMissingText: '',
     // 汇总
     totalHours: 0,
     totalPay: 0,
@@ -93,9 +96,10 @@ Page({
         request('/worktime-claim/my-data?name=' + encodeURIComponent(name)),
         request('/meetings?year=' + year + '&month=' + month + '&name=' + encodeURIComponent(name)),
         request('/overtime?name=' + encodeURIComponent(name)),
-        request('/supp-checkouts/mine?name=' + encodeURIComponent(name))
+        request('/supp-checkouts/mine?name=' + encodeURIComponent(name)),
+        request('/member/profile?name=' + encodeURIComponent(name))
       ]
-      const [mine, mtg, ot, supp] = await Promise.all(tasks)
+      const [mine, mtg, ot, supp, profileRes] = await Promise.all(tasks)
 
       // ---- 工时明细 ----
       const wd = (mine && mine.workData) || {}
@@ -166,11 +170,19 @@ Page({
         }))
 
       const submission = (mine && mine.submission) || null
+      // 个人信息完整性检查（银行账号 / 学号 / 联系电话 必填）
+      const prof = (profileRes && profileRes.profile) || {}
+      const missing = []
+      if (!String(prof.bankAccount || '').trim()) missing.push('银行账号')
+      if (!String(prof.studentId || '').trim()) missing.push('学号')
+      if (!String(prof.phone || '').trim()) missing.push('联系电话')
       this.setData({
         submitted: !!(submission && submission.submittedAt),
         submittedAt: (submission && submission.submittedAt) || '',
         meetingConfirmed: !!(submission && submission.meetingsSubmittedAt),
         meetingSubmittedAt: (submission && submission.meetingsSubmittedAt) || '',
+        profileMissing: missing,
+        profileMissingText: missing.join('、'),
         totalHours: round1(wd.totalHours),
         totalPay: wd.totalPay || 0,
         workDays: wd.workDays || 0,
@@ -263,6 +275,11 @@ Page({
     }
   },
 
+  // 去「我的」完善个人信息
+  goProfile() {
+    wx.switchTab({ url: '/pages/profile/profile' })
+  },
+
   // ========== 第一步：单独确认例会参与 ==========
   async confirmMeetings() {
     const user = requireUser()
@@ -295,6 +312,19 @@ Page({
     const { isOpen, meetings, attendedMap } = this.data
     if (!isOpen) return toast('当前未开放工时申报')
     if (!this.data.meetingConfirmed) return toast('请先确认例会参与，再确认总工时')
+    // 提交前必须先完善个人信息（银行账号 / 学号 / 联系电话）
+    if (this.data.profileMissing && this.data.profileMissing.length) {
+      wx.showModal({
+        title: '请先完善个人信息',
+        content: '还缺：' + this.data.profileMissingText + '。完善后才能提交工时申报。',
+        confirmText: '去完善',
+        cancelText: '再看看',
+        success: res => {
+          if (res.confirm) this.goProfile()
+        }
+      })
+      return
+    }
     const meetingsAttended = {}
     Object.keys(attendedMap).forEach(k => {
       if (attendedMap[k]) meetingsAttended[k] = true
@@ -307,6 +337,16 @@ Page({
       if (data && data.ok) {
         toast(data.msg || '申报提交成功', 'success')
         this.loadAll()
+      } else if (data && data.needProfile) {
+        wx.showModal({
+          title: '请先完善个人信息',
+          content: (data.missing && data.missing.length) ? ('还缺：' + data.missing.join('、')) : (data.msg || '请先完善个人信息'),
+          confirmText: '去完善',
+          cancelText: '再看看',
+          success: res => {
+            if (res.confirm) this.goProfile()
+          }
+        })
       } else {
         toast((data && data.msg) || '提交失败')
       }

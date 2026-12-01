@@ -3738,14 +3738,41 @@ app.post('/api/worktime-claim/submit', async (req, res) => {
     }
     
     // 保存提交（未传的字段保留原值，避免小程序端只传例会勾选时把其它信息清空）
+    // 取值优先级：本次请求 > 「我的信息」里维护的资料 > 上一次申报里保存的值
     const prev = wtc.submissions[name] || {}
+    const memberProfile = (store.memberProfiles && store.memberProfiles[name]) || {}
+    const pick = (v, key) => {
+      if (v !== undefined && v !== null && String(v).trim() !== '') return String(v).trim()
+      if (memberProfile[key] && String(memberProfile[key]).trim() !== '') return String(memberProfile[key]).trim()
+      return (prev[key] || '').toString().trim()
+    }
+    const finalBank = pick(bankAccount, 'bankAccount')
+    const finalStudentId = pick(studentId, 'studentId')
+    const finalPhone = pick(phone, 'phone')
+    const finalDorm = pick(dorm, 'dorm')
+    const finalDept = pick(department, 'department') || '岭南学院'
+
+    // 工时申报必须有银行卡号 / 学号 / 联系电话（教务与财务打款要用）
+    const missing = []
+    if (!finalBank) missing.push('银行账号')
+    if (!finalStudentId) missing.push('学号')
+    if (!finalPhone) missing.push('联系电话')
+    if (missing.length) {
+      return res.json({
+        ok: false,
+        needProfile: true,
+        missing: missing,
+        msg: '请先完善个人信息（' + missing.join('、') + '），然后再提交工时申报'
+      })
+    }
+
     wtc.submissions[name] = {
       name,
-      bankAccount: bankAccount !== undefined && bankAccount !== null ? bankAccount : (prev.bankAccount || ''),
-      department: department || prev.department || '岭南学院',
-      studentId: studentId !== undefined && studentId !== null ? studentId : (prev.studentId || ''),
-      dorm: dorm !== undefined && dorm !== null ? dorm : (prev.dorm || ''),
-      phone: phone !== undefined && phone !== null ? phone : (prev.phone || ''),
+      bankAccount: finalBank,
+      department: finalDept,
+      studentId: finalStudentId,
+      dorm: finalDorm,
+      phone: finalPhone,
       totalHours: workData.totalHours,
       totalPay: workData.totalPay,
       workDays: workData.workDays,

@@ -23,6 +23,7 @@
     <view class="card-head">
       <view class="card-title"><view class="card-bar"></view>基础信息</view>
     </view>
+    <view class="card-desc">用于工时申报与劳务报酬打款，<text style="color:#b91c1c">银行账号 / 学号 / 联系电话为必填</text>，补齐后才能提交工时申报</view>
     <view class="field">
       <view class="label">院系</view>
       <input class="input" type="text" placeholder-class="input-placeholder" value="{{profile.department}}" placeholder="岭南学院" data-key="department" bindinput="onProfileInput" />

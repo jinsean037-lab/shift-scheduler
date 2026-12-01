@@ -55,7 +55,20 @@ Page({
           data: { name: user.name, email: this.data.email }
         })
       ])
-      toast((profileResult.ok && emailResult.ok) ? '已保存' : '保存失败', profileResult.ok ? 'success' : 'none')
+      const ok = profileResult.ok && emailResult.ok
+      toast(ok ? '已保存' : '保存失败', ok ? 'success' : 'none')
+      if (ok) {
+        const p = this.data.profile || {}
+        const missing = []
+        if (!String(p.bankAccount || '').trim()) missing.push('银行账号')
+        if (!String(p.studentId || '').trim()) missing.push('学号')
+        if (!String(p.phone || '').trim()) missing.push('联系电话')
+        if (missing.length) {
+          setTimeout(() => toast('还缺：' + missing.join('、')), 1800)
+        } else {
+          setTimeout(() => toast('信息已完善，可回「申报」页提交工时', 'none'), 1800)
+        }
+      }
     } catch (e) {
       toast(e.message || '保存失败')
     } finally {
