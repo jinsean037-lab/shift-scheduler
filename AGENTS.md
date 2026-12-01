@@ -556,6 +556,27 @@ NaN
 - 本地跑 `node backend/server.js` 时依赖从 `backend/node_modules` 解析；**新 clone 后要先 `cd backend && npm install`**
 - 小程序端改完要在微信开发者工具里重新上传/预览
 
+## 小猪 logo（v8.7，2026-12-01）
+
+### 1. 素材
+
+- 新增 `logo/` 目录（仓库根），含 `logo-mp-240.png`（微信小程序头像）、`logo-web-512.png`、`logo-web-192.png`、
+  `favicon-32.png`、`favicon-64.png`，以及生成脚本 `logo/generate_logo.py`
+- 设计沿用最终版手绘小猪：团子脸（`squircle` power=3）+ 小尖耳（内耳阴影）+ 竖线眼 + 墨色猪鼻（粉色鼻芯）+
+  腮红 + 白色高光 + 粗墨绿描边，外面深红渐变圆底 + 白环（配色与导航栏 `#8B1A1A` 一致）
+- 脚本自包含（复用 pig 脚本同款 `ink_path` / `squircle` 画法），`python generate_logo.py` 可复现全部尺寸
+
+### 2. 网页端已应用的部分
+
+- `backend/public/favicon-32.png` / `favicon-64.png` → 浏览器标签页图标
+- `index.html` 的 `<head>` 里加了两行 `<link rel="icon" type="image/png">`（32 / 64）
+- **还没做**（用户说"先应用到浏览器标签"）：iOS 主屏图标 `apple-touch-icon`、网页侧边栏顶部 logo（现为 `lingnan-logo.png` 院徽）替换
+- 小程序端头像由用户自己在微信后台上传（用 `logo/logo-mp-240.png`）
+
+### 踩坑
+
+- `index.html` 全文是 **CRLF**，用脚本插入内容后要记得把新插入的 `\n` 换成 `\r\n`，否则会留下混合行尾
+
 ## 工时申报提交前校验个人信息（v8.6，2026-12-01）
 
 ### 1. 后端 `POST /api/worktime-claim/submit` 加了必填校验
