@@ -880,3 +880,36 @@ NaN
 - 本地 `backend/data/store.json` 是空数据且 `adminMembers` 为空，测管理员流程要临时注入名单；
   **测完必须还原**（`store.json.testbak` 备份），别把本地脏数据带进提交
 - Chrome headless 截图到 `.minimax` 目录会「拒绝访问」，输出到项目目录即可
+### 6. v8.8.1 修复：排班设置 / 补报审核 白屏（2026-12-02）
+
+**现象**：管理员端「排班设置」和「补报审核」两页点进去整页空白，连底部导航栏都没有；
+「月度统计」「调休」「申报设置」三页正常。
+
+**根因**：`pages/admin/schedule/` 和 `pages/admin/review/` 在 `pages/admin/<page>/` 下，
+是**三级目录**，但文件里写的是 `require('../../utils/api')`（两级），
+解析后指向不存在的 `pages/utils/api` → **页面 JS 加载即抛错 → 整页不渲染**
+（WXML 里的 `<nav-bar />` 也因为页面渲染中断而不显示）。
+
+对比：同级的 `stats.js` / `holiday.js` / `claim.js` 写的是 `require('../../../utils/api')`（三级），所以正常。
+
+**修复**：把这两处改成 `require('../../../utils/api')`。
+
+**为什么会漏**：当时的页面测试脚本用 `Module._compile` + **拦截 require** 来加载页面，
+把 `require('../../utils/api')` 直接映射到了真实 api 文件，**掩盖了路径写错的事实**。
+→ 教训：测试脚本**不要拦截 require**，让 Node 真实解析，路径写错会立刻抛错。
+
+**已加的防回归检查**（`verify_all.js` 第 2 项）：扫描所有 JS 的 `require('...')` 相对路径，
+用 `path.resolve(dirname(file), req)` 解析后检查 `<path>.js` / `<path>/index.js` / `<path>.json` 是否存在，
+不存在即报错。目录深度与相对层数的对应关系：
+
+| 页面位置 | require 写法 |
+|---|---|
+| `pages/<x>/<x>.js`（二级） | `../../utils/api` |
+| `pages/admin/<x>/<x>.js`（三级） | `../../../utils/api` |
+
+**白屏排查顺序**（下次遇到「页面全白 + 导航栏也没了」）：
+1. 先看该页 `.js` 顶部的 require 相对路径层级对不对（最常见）
+2. 再看 `.json` 的 `usingComponents` 路径对不对
+3. 再看 `.wxml` 有没有语法错误（标签未闭合、`wx:for` 的 `wx:key` 缺失）
+4. 最后才看接口是否报错（接口报错只会 toast + 空数据，不会整页白屏）
+

@@ -6,7 +6,7 @@
 //   GET  /api/supp-checkouts            → { ok, list:[{ id,name,date,time,reason,status,createdAt,comment }] }（需管理员 token）
 //   PUT  /api/supp-checkout/:id/review  ← { action:'approve'|'reject', comment }
 
-const { adminRequest, request, toast } = require('../../utils/api')
+const { adminRequest, request, toast } = require('../../../utils/api')
 
 const OT_STATUS = {
   pending: '待审核',

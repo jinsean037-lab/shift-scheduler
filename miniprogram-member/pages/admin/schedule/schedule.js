@@ -13,7 +13,7 @@
 //   POST /api/admin/schedule-confirm    ← { scheduleStart, scheduleEnd }（YYYY-MM-DD）
 // 说明：后端目前没有提供「修改时段文字（timeSlots）」的接口，该区块只做只读展示。
 
-const { adminRequest, request, toast } = require('../../utils/api')
+const { adminRequest, request, toast } = require('../../../utils/api')
 
 const DEFAULT_DAYS = ['周一', '周二', '周三', '周四', '周五']
 const DEFAULT_SLOTS = [
