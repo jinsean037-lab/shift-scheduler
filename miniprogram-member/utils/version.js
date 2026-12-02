@@ -3,8 +3,8 @@
 // 排查线上问题时，第一件事就是确认用户跑的到底是哪一份代码 ——
 // 小程序有多个环境（开发者工具预览 / 体验版 / 线上版），
 // 版本号能立刻区分「代码没更新」还是「代码更新了但数据不对」。
-const VERSION = 'v8.10.1'
-const BUILD_TIME = '2026-12-02 22:10'
-const GIT = '48fce87'
+const VERSION = 'v8.10.2'
+const BUILD_TIME = '2026-12-02 22:35'
+const GIT = '5da0cc9'
 
 module.exports = { VERSION, BUILD_TIME, GIT }

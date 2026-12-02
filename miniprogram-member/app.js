@@ -1,4 +1,9 @@
-const { warmupInBackground } = require('./utils/api')
+// v8.10.2：注意这里不要在顶层 require('./utils/api')
+// 顶层 require 会在 App() 注册之前执行，utils/api.js 里的模块级代码
+// 此时调用 getApp() 会拿到 undefined（App 还没注册完），
+// 连带 baseUrl() 报「Cannot read property 'globalData' of undefined」，
+// 结果是所有页面的请求全部失败。
+// 所以改成在 onLaunch 里再 require —— 那时 App 已经注册好了。
 
 App({
   globalData: {
@@ -17,6 +22,8 @@ App({
     }
   },
   onLaunch() {
+    // v8.10.2：在这里 require，App 已注册，getApp() 才拿得到实例
+    const { warmupInBackground } = require('./utils/api')
     const user = wx.getStorageSync('memberUser')
     if (user && user.name) {
       this.globalData.user = user

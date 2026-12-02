@@ -4,7 +4,16 @@
 // 因此放弃原生 tabBar，改用自研 components/nav-bar 组件 + wx.reLaunch 切换。
 const { request } = require('./api')
 
-const app = getApp()
+// v8.10.2：同样不能在模块顶层调用 getApp()
+// （app.js 若在顶层 require 本模块，App() 还没注册，getApp() 返回 undefined）
+function appRef() {
+  try {
+    return getApp() || null
+  } catch (e) {
+    return null
+  }
+}
+
 const TTL = 60 * 1000
 let cache = { ts: 0, selectOpen: false, claimOpen: false }
 
@@ -29,24 +38,28 @@ const NAV = {
 }
 
 function currentUser() {
+  const app = appRef()
   return (app && app.globalData && app.globalData.user) || wx.getStorageSync('memberUser') || null
 }
 
 function isAdmin() {
   const u = currentUser()
   if (!u) return false
+  const app = appRef()
   if (app && app.globalData && app.globalData.isAdmin) return true
   return u.role === 'admin' || !!u.isAdmin
 }
 
 function getMode() {
   if (!isAdmin()) return 'assistant'
+  const app = appRef()
   if (app && app.globalData && app.globalData.appMode === 'admin') return 'admin'
   return 'assistant'
 }
 
 // 当前模式下应该显示的导航项
 function getNavItems() {
+  const app = appRef()
   const g = (app && app.globalData) || {}
   const mode = g.appMode === 'admin' && g.isAdmin ? 'admin' : 'assistant'
   const all = NAV[mode] || NAV.assistant
@@ -89,6 +102,7 @@ function syncState(force) {
 }
 
 function applyCache() {
+  const app = appRef()
   if (!app || !app.globalData) return
   app.globalData.selectOpen = cache.selectOpen
   app.globalData.claimOpen = cache.claimOpen
@@ -98,6 +112,7 @@ function applyCache() {
 // 切换身份（助理端 <-> 管理员端）
 function setMode(mode) {
   const m = mode === 'admin' && isAdmin() ? 'admin' : 'assistant'
+  const app = appRef()
   if (app && app.globalData) app.globalData.appMode = m
   wx.setStorageSync('appMode', m)
   return m

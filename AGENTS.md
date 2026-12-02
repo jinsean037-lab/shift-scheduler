@@ -1021,3 +1021,52 @@ NaN
 
 **教训**：页面加载失败不能只弹个 toast 然后留白 —— 用户无从判断是网络问题、数据问题还是代码问题。
   一定要有「可见的错误状态 + 重试入口 + 可截图的诊断信息」。
+
+## 小程序全站请求失败：模块顶层 getApp() 时序 bug（v8.10.2，2026-12-02）
+
+**事故现象**：所有页面数据加载失败、页面空白，只弹一个 toast。
+
+**诊断信息（v8.10.1 的诊断卡片抓到的）**：
+
+```
+shifts.loadShifts   JS 0ms
+Cannot read property 'globalData' of undefined @ at baseUrl (utils/api.js:116:14)
+```
+
+**根因**（v8.9 引入）：
+
+```js
+// app.js（v8.9 为了调 warmupInBackground 加的）
+const { warmupInBackground } = require('./utils/api')   // ← 顶层 require
+
+// utils/api.js（模块级代码）
+const app = getApp()        // ← 此刻 App() 还没注册，getApp() 返回 undefined
+function baseUrl() {
+  return (app.globalData && app.globalData.apiBase) || ...   // ← 崩
+}
+```
+
+**为什么之前没暴露**：v8.9 之后小程序端一直没重新编译上传，大家跑的还是旧产物。
+一旦重新编译，`app.js` 顶层 require 就会在 `App()` 注册前触发 `api.js` 的模块级代码，
+于是**每一个页面的每一次请求都失败**。
+
+**修复（双保险）**：
+
+1. `utils/api.js` / `utils/tabbar.js`：模块顶层的 `const app = getApp()` 改为惰性 `appRef()`
+   （每次使用时再取，取不到用兜底值）
+2. `app.js`：把 `require('./utils/api')` 移进 `onLaunch`（那时 App 已注册）
+3. `pages/subscribe/subscribe.js`：`getApp().globalData.xxx` 加空值保护
+
+**防回归**：
+
+- `verify_all.js` 新增第 2.5 项检查：**模块顶层（无缩进）的 `const x = getApp()` 直接报错**
+- `verify_app_timing.js`：模拟「App 未注册」时加载各模块 + 发请求
+- `verify_e2e_app.js`：按真实启动顺序跑「加载 app.js → onLaunch → 进班次页」，用线上真实数据断言
+
+**教训**：
+
+- 小程序里 **模块顶层不能依赖 `getApp()`**。`getApp()` 只有在 `App()` 注册后才可靠。
+- `app.js` 顶层 require 业务模块 = 把业务模块的模块级代码提前到 App 注册前执行。
+- 凡是「所有页面同时坏掉」，先怀疑全局性的东西（app.js / utils / 全局拦截器），而不是某个页面。
+- 这次能定位得这么快，靠的是 v8.10.1 加的**诊断信息卡片**（版本号 + 请求日志 + 堆栈）。
+  页面报错时能直接截出来，比反复描述现象有效得多 —— 这个能力值得保留。

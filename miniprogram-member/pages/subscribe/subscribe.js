@@ -34,7 +34,9 @@ Page({
     await this.requestSubscribeByKey(key)
   },
   async requestSubscribeByKey(key) {
-    const allIds = getApp().globalData.subscribeTemplateIds || {}
+    // v8.10.2：getApp() 可能返回 undefined（App 还没注册完），加保护
+    const app = (function () { try { return getApp() || null } catch (e) { return null } })()
+    const allIds = (app && app.globalData && app.globalData.subscribeTemplateIds) || {}
     const templateId = allIds[key]
     if (!templateId) {
       toast('模板 ID 尚未配置')

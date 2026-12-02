@@ -1,4 +1,19 @@
-const app = getApp()
+// v8.10.2（重要）：不能在模块顶层调用 getApp()
+// 背景：app.js 顶层 require 了本模块（为了调 warmupInBackground），
+//      而此时 App() 还没注册，getApp() 会返回 undefined。
+//      于是模块级的 const app = getApp() 拿到 undefined，
+//      之后任何一次 baseUrl() 都会抛
+//      「Cannot read property 'globalData' of undefined」，
+//      所有页面请求全部失败。
+// 解决：改成惰性获取 —— 每次用的时候再取，取不到就用兜底值。
+function appRef() {
+  try {
+    return getApp() || null
+  } catch (e) {
+    return null
+  }
+}
+
 let warmupPromise = null
 
 // ========== v8.10 性能优化 ==========
@@ -123,7 +138,8 @@ function clearDiagLog() {
 }
 
 function baseUrl() {
-  return (app.globalData && app.globalData.apiBase) || 'https://shift-scheduler-93l6.onrender.com/api'
+  const a = appRef()
+  return (a && a.globalData && a.globalData.apiBase) || 'https://shift-scheduler-93l6.onrender.com/api'
 }
 
 function serviceOrigin() {
@@ -331,7 +347,7 @@ async function refreshAdminToken() {
     wx.setStorageSync('adminToken', data.adminToken)
     user.adminToken = data.adminToken
     wx.setStorageSync('memberUser', user)
-    const app = getApp()
+    const app = appRef()
     if (app && app.globalData) app.globalData.user = user
     return data.adminToken
   } catch (_) {
