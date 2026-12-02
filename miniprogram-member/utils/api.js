@@ -89,6 +89,23 @@ function clearCache() {
   } catch (e) {}
 }
 
+// v8.10.2：版本升级时自动清空旧缓存。
+// 小程序升级后接口结构可能变了，旧缓存里的数据结构对不上新代码，
+// 会渲染出奇怪的数据。清一次最省事，也最安全。
+let cacheVersionChecked = false
+function ensureCacheVersion() {
+  if (cacheVersionChecked) return
+  cacheVersionChecked = true
+  try {
+    const v = require('./version')
+    const saved = wx.getStorageSync('apiCacheVersion')
+    if (saved !== v.VERSION) {
+      clearCache()
+      wx.setStorageSync('apiCacheVersion', v.VERSION)
+    }
+  } catch (e) {}
+}
+
 // ========== v8.10.1 请求诊断日志 ==========
 // 记录最近若干条请求的路径 / 状态码 / 耗时 / 错误信息，
 // 在「我的」页显示。以后再遇到「某个页面报错 / 数据不对」，
@@ -282,6 +299,7 @@ function fetchGet(path, options) {
 }
 
 async function request(path, options = {}) {
+  ensureCacheVersion()
   if (!options.skipWarmup) {
     await ensureServiceReady({ showTip: options.showWakeupTip !== false })
   }
