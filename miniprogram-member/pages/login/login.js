@@ -1,4 +1,4 @@
-const { request, toast } = require('../../utils/api')
+const { request, toast, clearCache } = require('../../utils/api')
 const tabbar = require('../../utils/tabbar')
 
 Page({
@@ -40,6 +40,8 @@ Page({
         password: password
       }
       wx.setStorageSync('memberUser', user)
+      // v8.10：换了人身份，把上一个人的缓存清掉（缓存键里带姓名，但保险起见）
+      clearCache()
       if (isAdmin && data.adminToken) wx.setStorageSync('adminToken', data.adminToken)
       const app = getApp()
       app.globalData.user = user

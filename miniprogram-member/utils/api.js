@@ -1,6 +1,79 @@
 const app = getApp()
 let warmupPromise = null
 
+// ========== v8.10 性能优化 ==========
+//
+// 问题：切换页面后数据要等好几秒才出来。拆开看有三块开销：
+//   ① 每次业务请求前都要先打一次 /api/health（原来每次都打，白白多一个往返）
+//   ② 同一个接口在同一页里被请求多次（today-status 就被打了两遍）
+//   ③ 服务端每个接口都现场查一次 MongoDB
+//
+// 这里的解法：
+//   (1) 服务就绪标记 —— 最近成功过就说明服务是热的，不必再单独探测
+//   (2) 同 path 并发去重 —— 合并成一次真实请求
+//   服务端那一块在 backend/server.js 里用 store 内存缓存解决。
+
+// (1) 服务就绪标记：业务请求成功 = 服务是热的。
+// 90 秒足够安全：Render 要连续 15 分钟没入站请求才会休眠。
+let serviceReadyAt = 0
+const SERVICE_READY_TTL = 90 * 1000
+
+function markServiceReady() {
+  serviceReadyAt = Date.now()
+}
+
+// (2) 同 path 并发请求去重（只对幂等的 GET 生效）
+const inflight = {}
+
+// (3) 响应缓存 —— 让「切换页面」秒开
+// 做法：只读接口的结果缓存 30 秒（内存 + 本地 storage）。
+// 命中缓存时立刻把上次的数据给页面渲染，同时后台悄悄刷新，拿到新数据写回缓存。
+// 任何写操作（POST/PUT）成功后清空缓存 —— 打卡、选班、候补这类操作
+// 之后马上要看到新状态，不能读到旧缓存。
+const CACHE_TTL = 30 * 1000
+const CACHE_PREFIX = 'apiCache:'
+const CACHEABLE_PATHS = [
+  '/member/today-status',
+  '/member/monthly-stats',
+  '/member/week-schedule',
+  '/member/my-ratings',
+  '/member/select-status',
+  '/member/partner-messages',
+  '/my-shifts',
+  '/config',
+  '/schedule',
+  '/overtime',
+  '/waitlist'
+]
+
+function isCacheable(path) {
+  for (let i = 0; i < CACHEABLE_PATHS.length; i++) {
+    if (path.indexOf(CACHEABLE_PATHS[i]) === 0) return true
+  }
+  return false
+}
+
+function readCache(path) {
+  try {
+    const hit = wx.getStorageSync(CACHE_PREFIX + path)
+    if (hit && hit.t && (Date.now() - hit.t) < CACHE_TTL) return hit.d
+  } catch (e) {}
+  return undefined
+}
+
+function writeCache(path, data) {
+  try {
+    wx.setStorageSync(CACHE_PREFIX + path, { t: Date.now(), d: data })
+  } catch (e) {}
+}
+
+function clearCache() {
+  try {
+    const keys = (wx.getStorageInfoSync().keys || []).filter(k => k.indexOf(CACHE_PREFIX) === 0)
+    keys.forEach(k => wx.removeStorageSync(k))
+  } catch (e) {}
+}
+
 function baseUrl() {
   return (app.globalData && app.globalData.apiBase) || 'https://shift-scheduler-93l6.onrender.com/api'
 }
@@ -61,6 +134,7 @@ async function warmupService(options = {}) {
       // 首次给足 55 秒（Render 唤醒约 50 秒）；后续重试用短超时，快速重试
       const timeout = i === 0 ? 55000 : 20000
       await rawRequest(serviceOrigin() + '/api/health', { timeout })
+      markServiceReady()
       return true
     } catch (err) {
       lastError = err
@@ -76,6 +150,10 @@ async function warmupService(options = {}) {
 }
 
 async function ensureServiceReady(options = {}) {
+  // v8.10：最近已经成功请求过（说明服务在线），直接放行，不再多打一次 health
+  if (serviceReadyAt && (Date.now() - serviceReadyAt) < SERVICE_READY_TTL) {
+    return true
+  }
   if (!warmupPromise) {
     warmupPromise = warmupService(options).finally(() => {
       warmupPromise = null
@@ -98,20 +176,65 @@ function warmupInBackground() {
   return warmupPromise
 }
 
-async function request(path, options = {}) {
-  if (!options.skipWarmup) {
-    await ensureServiceReady({ showTip: options.showWakeupTip !== false })
-  }
-
+async function doRequest(path, options = {}) {
+  const method = (options.method || 'GET').toUpperCase()
   try {
-    return await rawRequest(path, options)
+    const data = await rawRequest(path, options)
+    // v8.10：请求成功说明服务在线，之后 90 秒内不用再单独探测
+    markServiceReady()
+    if (method === 'GET') {
+      if (options.cache !== false && isCacheable(path)) writeCache(path, data)
+    } else {
+      // v8.10：任何写操作成功后清空缓存
+      //（打卡、选班、候补、评价之后必须马上看到新状态，不能读到旧缓存）
+      clearCache()
+    }
+    return data
   } catch (err) {
+    // v8.10：失败说明服务可能已经睡了，清掉就绪标记，走预热唤醒流程
+    serviceReadyAt = 0
     if (!options.noRetry && isWakeupError(err)) {
       await ensureServiceReady({ showTip: true, retries: 3 })
       return rawRequest(path, Object.assign({}, options, { noRetry: true }))
     }
     throw err
   }
+}
+
+// v8.10：GET 请求去重（同一个 path 的并发请求只发一次真实请求）
+function fetchGet(path, options) {
+  const key = path + '|' + JSON.stringify(options.data || {})
+  if (inflight[key]) return inflight[key]
+  const promise = doRequest(path, options).finally(() => {
+    if (inflight[key] === promise) delete inflight[key]
+  })
+  inflight[key] = promise
+  return promise
+}
+
+async function request(path, options = {}) {
+  if (!options.skipWarmup) {
+    await ensureServiceReady({ showTip: options.showWakeupTip !== false })
+  }
+
+  const method = (options.method || 'GET').toUpperCase()
+
+  // 写操作：直接发，发完清缓存
+  if (method !== 'GET') {
+    return doRequest(path, options)
+  }
+
+  // v8.10：只读接口 —— 命中缓存就立刻返回旧数据渲染，后台悄悄刷新
+  const cacheable = options.cache !== false && isCacheable(path)
+  if (cacheable) {
+    const cached = readCache(path)
+    if (cached !== undefined) {
+      fetchGet(path, options).catch(() => {})
+      return cached
+    }
+  }
+
+  return fetchGet(path, options)
 }
 
 function currentUser() {
@@ -241,6 +364,7 @@ module.exports = {
   warmupService,
   warmupInBackground,
   ensureServiceReady,
+  clearCache,
   currentUser,
   requireUser,
   toast,

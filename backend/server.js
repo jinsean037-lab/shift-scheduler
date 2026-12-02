@@ -181,6 +181,51 @@ async function connectMongo() {
   }
 }
 
+// v8.10 store 内存缓存
+// 背景：100 个接口里有 97 处 readStore()，每次都现场查一次 MongoDB。
+//      Atlas 免费集群的网络往返 + defaultStore() 的大对象拷贝叠加，
+//      单接口 500~1700ms，切一次页面就等好几秒。
+// 做法：
+//   1) TTL 短缓存（2 秒）—— 同一页面并发的一堆请求只查一次库
+//   2) single-flight —— 缓存未命中且有多个并发请求时，共享同一次查询
+//   3) 写后立即刷新缓存 —— 任何 writeStore 都会让缓存变成最新值
+//   4) 返回深拷贝 —— 防止调用方就地修改对象污染缓存
+const STORE_CACHE_TTL = 2000
+let storeCache = null
+let storeCacheAt = 0
+let storeLoadPromise = null
+
+function cloneStore(value) {
+  try {
+    return JSON.parse(JSON.stringify(value))
+  } catch (e) {
+    return Object.assign({}, value)
+  }
+}
+
+function cacheStore(value) {
+  storeCache = value
+  storeCacheAt = Date.now()
+}
+
+// v8.10：写入后的缓存处理。
+// 注意：writeStore(data) 里的 data 大多数时候是「部分字段」，
+//      后端用的是 $set（顶层字段整体替换），不是整体覆盖。
+//      所以缓存必须做「顶层字段合并」，绝不能整体替换 ——
+//      否则一次 writeStore({ schedule }) 就会把缓存里的其他字段全冲掉，
+//      读出来会变成「排班表空的、成员没了」。
+//
+// 缓存已经过期时直接丢弃缓存，让下一次 readStore 重新查库（保证拿到库的权威值）。
+function mergeCache(patch) {
+  if (!storeCache || (Date.now() - storeCacheAt) >= STORE_CACHE_TTL) {
+    storeCache = null
+    storeCacheAt = 0
+    return
+  }
+  Object.assign(storeCache, patch)
+  storeCacheAt = Date.now()
+}
+
 async function readStore() {
   // v8.9：数据库还没连好时必须等，否则会读到 defaultStore() 的空数据
   //（表现为「排班表空的」「成员没了」）。冷启动时业务接口最多多等几秒，
@@ -189,26 +234,55 @@ async function readStore() {
     await waitForDb()
   }
 
-  // 文件存储模式
-  if (useFileFallback) {
-    if (!localStore) {
-      loadFromFile()
-    }
-    // 合并默认值，确保所有字段存在（scheduleTime, waitlist, cancelRequests 等）
-    return Object.assign(defaultStore(), localStore || {})
+  // 命中短缓存
+  if (storeCache && (Date.now() - storeCacheAt) < STORE_CACHE_TTL) {
+    return cloneStore(storeCache)
   }
-  if (!storeCollection) return defaultStore()
+
+  // 缓存未命中但已有查询在飞 —— 复用它，别再打一次库
+  if (storeLoadPromise) {
+    try {
+      return cloneStore(await storeLoadPromise)
+    } catch (e) {
+      return defaultStore()
+    }
+  }
+
+  storeLoadPromise = (async () => {
+    // 文件存储模式
+    if (useFileFallback) {
+      if (!localStore) {
+        loadFromFile()
+      }
+      // 合并默认值，确保所有字段存在（scheduleTime, waitlist, cancelRequests 等）
+      return { ok: true, data: Object.assign(defaultStore(), localStore || {}) }
+    }
+    if (!storeCollection) return { ok: false }
+    try {
+      const doc = await storeCollection.findOne({ _id: 'singleton' })
+      // v8.10：查不到数据 / 查询失败都不进缓存 —— 否则会缓存一份空数据，
+      // 表现为「排班表空的」「成员没了」，而且要等 TTL 过期才恢复
+      if (!doc) return { ok: false }
+      const result = defaultStore()
+      Object.assign(result, doc)
+      result.passwords = { ...DEFAULT_PASSWORDS, ...(result.passwords || {}) }
+      delete result._id
+      return { ok: true, data: result }
+    } catch (e) {
+      console.error('[mongo] readStore 失败:', e.message)
+      return { ok: false }
+    }
+  })()
+
   try {
-    const doc = await storeCollection.findOne({ _id: 'singleton' })
-    if (!doc) return defaultStore()
-    const result = defaultStore()
-    Object.assign(result, doc)
-    result.passwords = { ...DEFAULT_PASSWORDS, ...(result.passwords || {}) }
-    delete result._id
-    return result
+    const loaded = await storeLoadPromise
+    if (!loaded.ok) return defaultStore()
+    cacheStore(loaded.data)
+    return cloneStore(loaded.data)
   } catch (e) {
-    console.error('[mongo] readStore 失败:', e.message)
     return defaultStore()
+  } finally {
+    storeLoadPromise = null
   }
 }
 
@@ -222,6 +296,7 @@ async function writeStore(data) {
   if (useFileFallback && localStore) {
     Object.assign(localStore, data);
     saveToFile();
+    cacheStore(Object.assign(defaultStore(), localStore))
     return;
   }
   if (!storeCollection) return;
@@ -230,6 +305,8 @@ async function writeStore(data) {
       { _id: 'singleton' },
       { $set: data }
     )
+    // v8.10：写完把这次改的字段合并进缓存（顶层字段整体替换，和 $set 语义一致）
+    mergeCache(data)
   } catch (e) {
     console.error('[mongo] writeStore 失败:', e.message)
   }

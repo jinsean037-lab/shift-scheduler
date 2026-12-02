@@ -1,4 +1,4 @@
-const { request, requireUser, toast } = require('../../utils/api')
+const { request, requireUser, toast, clearCache } = require('../../utils/api')
 const tabbar = require('../../utils/tabbar')
 
 Page({
@@ -103,6 +103,8 @@ Page({
     wx.removeStorageSync('memberUser')
     wx.removeStorageSync('adminToken')
     wx.removeStorageSync('appMode')
+    // v8.10：登出后清掉缓存，避免下一个人看到上一个人的数据
+    clearCache()
     const app = getApp()
     app.globalData.user = null
     app.globalData.isAdmin = false
