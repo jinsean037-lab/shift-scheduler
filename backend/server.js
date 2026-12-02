@@ -195,6 +195,13 @@ let storeCache = null
 let storeCacheAt = 0
 let storeLoadPromise = null
 
+// 可测试性钩子（仅测试用，默认关闭）：
+// 让 store 读取人为变慢，用来模拟 MongoDB 的网络往返。
+// 没有它的话，本地文件存储模式下第一个请求会在微任务里就把缓存填好，
+// 后续并发请求全都命中缓存分支，single-flight 分支永远测不到 ——
+// 而线上（Mongo 模式）第一个请求要等几百毫秒，并发请求必然走进 single-flight。
+const STORE_READ_DELAY = Number(process.env.STORE_READ_DELAY_MS || 0)
+
 function cloneStore(value) {
   try {
     return JSON.parse(JSON.stringify(value))
@@ -242,13 +249,24 @@ async function readStore() {
   // 缓存未命中但已有查询在飞 —— 复用它，别再打一次库
   if (storeLoadPromise) {
     try {
-      return cloneStore(await storeLoadPromise)
+      // v8.10.3：注意这里必须取 .data
+      // storeLoadPromise resolve 的是 { ok, data } 包装对象，
+      // 直接 clone 整个包装对象会得到 { ok:true, data:{...} } 这种错结构，
+      // 于是 store.schedule / store.checkins 全是 undefined，
+      // 并发请求时接口直接 500（小程序并发发多个请求必现）。
+      const loaded = await storeLoadPromise
+      if (!loaded || !loaded.ok) return defaultStore()
+      return cloneStore(loaded.data)
     } catch (e) {
       return defaultStore()
     }
   }
 
   storeLoadPromise = (async () => {
+    // 测试钩子：模拟 MongoDB 的网络往返，让并发场景能复现 single-flight 分支
+    if (STORE_READ_DELAY > 0) {
+      await new Promise(r => setTimeout(r, STORE_READ_DELAY))
+    }
     // 文件存储模式
     if (useFileFallback) {
       if (!localStore) {

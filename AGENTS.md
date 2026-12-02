@@ -1070,3 +1070,66 @@ function baseUrl() {
 - 凡是「所有页面同时坏掉」，先怀疑全局性的东西（app.js / utils / 全局拦截器），而不是某个页面。
 - 这次能定位得这么快，靠的是 v8.10.1 加的**诊断信息卡片**（版本号 + 请求日志 + 堆栈）。
   页面报错时能直接截出来，比反复描述现象有效得多 —— 这个能力值得保留。
+
+## 后端并发 500：single-flight 分支返回了错结构（v8.10.3，2026-12-02）
+
+**症状**：小程序进页面时，个别接口偶发 500「服务器错误」。
+诊断日志（v8.10.1 的卡片）显示 `select-status` / `today-status` / `monthly-stats` 500，
+而 `week-schedule` / `my-ratings` 200 —— **不是全部接口都挂，是并发时随机的**。
+
+**根因（v8.10 引入）**：
+
+```js
+// storeLoadPromise resolve 的是 { ok, data } 包装对象
+storeLoadPromise = (async () => { ... return { ok: true, data: result } })()
+
+// single-flight 分支：克隆了「包装对象」而不是 data
+if (storeLoadPromise) {
+  return cloneStore(await storeLoadPromise)   // ← 错！拿到 { ok:true, data:{...} }
+}
+```
+
+于是走 single-flight 分支的请求，拿到一个结构完全错误的 store：
+`store.schedule` / `store.checkins` 全是 undefined → 接口内部抛异常 → 500。
+
+**为什么是偶发**：
+
+- 单个请求打进来 → 自己创建 `storeLoadPromise` → 走正常分支 → 200
+- 缓存命中（2 秒内）→ 走缓存分支 → 200
+- **并发 + 缓存已过期** → 第一个请求在查库（Mongo 几百毫秒），
+  后面的请求撞上 single-flight 分支 → 500
+
+**修复**：
+
+```js
+const loaded = await storeLoadPromise
+if (!loaded || !loaded.ok) return defaultStore()
+return cloneStore(loaded.data)     // ← 取 .data
+```
+
+**为什么本地测试测不出来（重要教训）**：
+
+本地是**文件存储模式**，`readStore` 没有真正的 I/O 等待 →
+第一个请求在微任务里就把缓存填好了 → 后面的并发请求全都命中缓存分支 →
+**single-flight 分支永远不会被执行** → 测试一片绿，线上却偶发 500。
+
+**解法**：给后端加了可测试性钩子 `STORE_READ_DELAY_MS`（默认 0 = 关闭）：
+
+```
+STORE_READ_DELAY_MS=250 node backend/server.js   # 模拟 Mongo 的网络往返
+```
+
+有了它，并发测试就能真正走到 single-flight 分支。
+
+**防回归**：
+
+- `verify_concurrent.js`：慢读模式下并发压 7 个接口 × 8 轮，
+  断言全部 200 **且响应结构正确**（不能是 `{ok,data}` 错结构）
+- 已验证该测试在 bug 版本下会失败（3 个接口 500）、修复版本下全绿
+- `probe_concurrent_live.js`：线上并发探测，push 后可直接验证
+
+**教训**：
+
+1. **测并发必须让第一个请求真的挂在 I/O 上**，否则测的是「假并发」
+2. 后端加缓存/池化这类优化时，**每个分支都要有对应的测试场景**（命中/未命中/并发）
+3. 顺序请求的测试通过 ≠ 并发场景正确 —— 线上小程序每次进页面都是并发
