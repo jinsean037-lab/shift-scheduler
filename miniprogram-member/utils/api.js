@@ -277,6 +277,13 @@ async function doRequest(path, options = {}) {
     }
     return data
   } catch (err) {
+    // v8.10.3：服务端偶发 5xx（并发冲突等）时静默重试一次。
+    // 服务本身是活的，不需要重新预热，直接重发即可，
+    // 这样即使后端再有类似抖动，用户也不会看到空页面。
+    if (err && err.statusCode >= 500 && !options.noRetry) {
+      await delay(300)
+      return doRequest(path, Object.assign({}, options, { noRetry: true }))
+    }
     // v8.10：失败说明服务可能已经睡了，清掉就绪标记，走预热唤醒流程
     serviceReadyAt = 0
     if (!options.noRetry && isWakeupError(err)) {
