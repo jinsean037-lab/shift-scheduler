@@ -913,3 +913,29 @@ NaN
 3. 再看 `.wxml` 有没有语法错误（标签未闭合、`wx:for` 的 `wx:key` 缺失）
 4. 最后才看接口是否报错（接口报错只会 toast + 空数据，不会整页白屏）
 
+## Render 冷启动优化（v8.9，2026-12-02）
+
+**问题**：Render 免费实例 15 分钟无入站请求即休眠，每次大家点打卡都要等「服务唤醒中」30~90 秒。
+
+### 代码层（本轮已做）
+
+| 改动 | 位置 | 效果 |
+|---|---|---|
+| 先 listen 再连 MongoDB | `backend/server.js` `start()` | 容器一起来端口就开，不再等 MongoDB Atlas 冷启动 |
+| `/api/health` 纯内存响应 | `backend/server.js` | 不碰数据库，秒回；新增 `db` / `uptime` 字段 |
+| `readStore`/`writeStore` 等待 `dbReady` | `backend/server.js` | 数据库未就绪时业务接口等待，避免读到空数据 / 静默丢写入 |
+| 预热目标改打 `/api/health` | `miniprogram-member/utils/api.js` | 原来打 `/` 会加载整张 HTML |
+| 首次请求超时 15s → 55s | 同上 | Render 冷启动是「接受连接但挂起请求」约 50 秒，短超时会白白丢掉正在唤醒的机会 |
+| `warmupInBackground()` + `app.js onLaunch` | 同上 | 静默后台预热，用户还在看首页时服务已在唤醒，点签到时通常已就绪 |
+
+**关键认知**：Render 冷启动时不是「连接失败」，而是「连接成功、请求挂起」直到实例就绪。
+所以短超时 + 快速重试 = 用户等两倍时间；给足超时的单次等待 = 一次成功。
+
+### 保活（真正消除等待）
+
+- Render 的健康检查是**内部探测，不能阻止 spin-down**，必须是**外部入站请求**。
+- 外部 cron 服务（cron-job.org / UptimeRobot，每 10 分钟 GET `/api/health`）→ 服务永不睡眠，零等待。
+- `.github/workflows/keep-alive.yml` 已加，但 GitHub Actions schedule 高峰期会延迟 15~60 分钟，
+  超出 Render 的 15 分钟窗口，**只能作辅助冗余，不能当主方案**。
+- Render 免费额度 750 instance-hours/月，保活一个常驻服务已占约 720~744h，
+  workspace 内不能再有第二个免费服务。
