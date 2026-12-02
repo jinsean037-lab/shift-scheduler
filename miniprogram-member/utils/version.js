@@ -5,6 +5,8 @@
 // 版本号能立刻区分「代码没更新」还是「代码更新了但数据不对」。
 const VERSION = 'v8.10.2'
 const BUILD_TIME = '2026-12-02 22:35'
-const GIT = '5da0cc9'
+// 这里不放 commit hash：commit 里包含本文件，自引用会每次提交都对不上。
+// 真正的提交号用 git log 查（分支 v6.0）。
+const GIT = 'branch v6.0'
 
 module.exports = { VERSION, BUILD_TIME, GIT }
