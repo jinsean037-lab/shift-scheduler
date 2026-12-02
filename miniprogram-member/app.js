@@ -1,3 +1,5 @@
+const { warmupInBackground } = require('./utils/api')
+
 App({
   globalData: {
     apiBase: 'https://shift-scheduler-93l6.onrender.com/api',
@@ -21,5 +23,8 @@ App({
       this.globalData.isAdmin = !!(user.role === 'admin' || user.isAdmin)
       this.globalData.appMode = wx.getStorageSync('appMode') === 'admin' && this.globalData.isAdmin ? 'admin' : 'assistant'
     }
+    // v8.9：静默预热服务（Render 免费实例 15 分钟休眠会被唤醒）
+    // 趁用户还在看首页的这几秒把服务叫醒，等他点「签到」时通常已经就绪
+    warmupInBackground()
   }
 })

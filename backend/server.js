@@ -54,6 +54,22 @@ const COLLECTION_NAME = 'store'
 let dbClient = null
 let storeCollection = null
 
+// v8.9 冷启动优化：先 listen 再连 MongoDB
+// 原因：MongoDB Atlas 免费集群自身也会休眠（空闲后约 1 分钟不查询即冷启动，
+//       重新唤醒要几秒~几十秒）。原来的写法「先 await connectMongo() 再 listen」
+//       会让端口在这段时间完全没打开 —— Render 健康检查一直等到超时，
+//       客户端才开始重试，用户就看到漫长的「服务唤醒中」。
+// 现在：端口立刻可用（/api/health 能秒回），MongoDB 在后台连；
+//       业务接口在数据库就绪前会等待 dbReady（见 readStore 的等待逻辑）。
+let dbReady = false
+let dbReadyPromise = null
+
+function waitForDb() {
+  if (dbReady) return Promise.resolve()
+  if (dbReadyPromise) return dbReadyPromise
+  return new Promise(resolve => { dbReadyPromise = resolve })
+}
+
 // ========== 默认成员数据（首次启动 / 数据库为空时使用）==========
 const DEFAULT_MEMBERS = (process.env.DEFAULT_MEMBERS ||
   '赫敏然,吴卓泓,周子曦,施金,蔡心玥,冯一诺,刘锐曦,罗璐,周田,张新源,马衍茹,邹绪扬,熊卓然,方悠,黄畅锋,孙歌瑶,王梓豪,姚雅洁,陈宇涵,彭德东,王润橦').split(',')
@@ -166,6 +182,13 @@ async function connectMongo() {
 }
 
 async function readStore() {
+  // v8.9：数据库还没连好时必须等，否则会读到 defaultStore() 的空数据
+  //（表现为「排班表空的」「成员没了」）。冷启动时业务接口最多多等几秒，
+  //  但 /api/health 不走这里，可以秒回。
+  if (!dbReady) {
+    await waitForDb()
+  }
+
   // 文件存储模式
   if (useFileFallback) {
     if (!localStore) {
@@ -190,6 +213,11 @@ async function readStore() {
 }
 
 async function writeStore(data) {
+  // v8.9：数据库未就绪时先等，否则 storeCollection 还是 null，写入会被静默丢弃
+  if (!dbReady) {
+    await waitForDb()
+  }
+
   // 文件存储模式
   if (useFileFallback && localStore) {
     Object.assign(localStore, data);
@@ -338,8 +366,17 @@ app.get('/api/web-maintenance', (req, res) => {
   })
 })
 
+// 健康检查：故意不碰数据库，纯内存响应。
+// 用途：① Render 健康检查 ② 外部保活 ping（防免费实例休眠）
+//       ③ 小程序冷启动预热 —— 冷启动时先打这个接口，容器一起来就能立刻返回
 app.get('/api/health', (req, res) => {
-  res.json({ ok: true, time: new Date().toISOString() })
+  res.set('Cache-Control', 'no-store')
+  res.json({
+    ok: true,
+    time: new Date().toISOString(),
+    db: dbClient ? 'mongo' : (useFileFallback ? 'file' : 'connecting'),
+    uptime: Math.round(process.uptime())
+  })
 })
 
 function createAdminToken() {
@@ -4852,22 +4889,40 @@ function cellOpts(isHeader = false) {
   }
 }
 
-async function start() {
+// v8.9 冷启动优化：先 listen 再连 MongoDB（dbReady / waitForDb 定义见文件上方）
+async function initDatabase() {
   const connected = await connectMongo()
   if (!connected) {
     console.log('[warn] MongoDB 连接失败，回退到文件存储模式')
     useFileFallback = true
     loadFromFile()
     ensureMembers()
-    console.log(`[db] 文件持久化已启用 (data/store.json)`)
+    console.log('[db] 文件持久化已启用 (data/store.json)')
   }
+  dbReady = true
+  if (dbReadyPromise) {
+    const r = dbReadyPromise
+    dbReadyPromise = null
+    r()
+  }
+  console.log(useFileFallback ? '[db] 文件持久化已启用' : '[db] MongoDB 持久化已启用')
+}
 
+async function start() {
+  // 关键：先把端口开出来，数据库在后台连
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`排班系统运行中: http://localhost:${PORT}`)
-    if (!useFileFallback) console.log(`[db] MongoDB 持久化已启用`)
-    startAttendanceReminderScheduler()
-    console.log('[wechat-reminder] 签到/签退自动提醒已启用')
+    console.log('[boot] 端口已就绪，正在后台连接 MongoDB…')
   })
+
+  try {
+    await initDatabase()
+  } catch (e) {
+    console.error('[fatal] 数据库初始化失败:', e.message)
+  }
+
+  startAttendanceReminderScheduler()
+  console.log('[wechat-reminder] 签到/签退自动提醒已启用')
 }
 
 if (require.main === module) {

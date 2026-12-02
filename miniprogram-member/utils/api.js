@@ -44,6 +44,13 @@ function isWakeupError(err) {
   return err && (err.isNetworkError || err.statusCode === 404 || /timeout|超时|fail|ERR_NAME_NOT_RESOLVED|socket|TLS/i.test(msg))
 }
 
+// v8.9 冷启动优化
+// 原来打的是根路径 '/'，会加载整张 HTML 表单；改成打 /api/health（后端刻意不碰数据库，秒回）
+//
+// 关键：Render 冷启动时是「接受连接、但挂起请求」直到实例就绪（约 50 秒）。
+// 原来的 timeout 只有 15 秒 → 请求被小程序主动超时丢弃 → 白白浪费掉正在唤醒的那次机会，
+// 只能从头重试，用户等待时间翻倍。
+// 现在第一次请求给 55 秒，让它「等」到服务真正起来，一次成功。
 async function warmupService(options = {}) {
   const retries = options.retries || 6
   const showTip = options.showTip !== false
@@ -51,7 +58,9 @@ async function warmupService(options = {}) {
 
   for (let i = 0; i < retries; i += 1) {
     try {
-      await rawRequest(serviceOrigin() + '/', { timeout: i === 0 ? 15000 : 25000 })
+      // 首次给足 55 秒（Render 唤醒约 50 秒）；后续重试用短超时，快速重试
+      const timeout = i === 0 ? 55000 : 20000
+      await rawRequest(serviceOrigin() + '/api/health', { timeout })
       return true
     } catch (err) {
       lastError = err
@@ -59,7 +68,7 @@ async function warmupService(options = {}) {
       if (showTip && i === 0) {
         wx.showLoading({ title: '服务唤醒中', mask: true })
       }
-      await delay(2500 + i * 1500)
+      await delay(2000 + i * 1000)
     }
   }
 
@@ -73,6 +82,19 @@ async function ensureServiceReady(options = {}) {
       try { wx.hideLoading() } catch (_) {}
     })
   }
+  return warmupPromise
+}
+
+// v8.9：静默预热 —— 不弹 loading、不阻塞页面。
+// APP 启动时调用，趁用户还在看首页的这几秒把服务唤醒，
+// 等他真的点「签到」时服务通常已经就绪，体验上就没有「服务唤醒中」了。
+function warmupInBackground() {
+  if (warmupPromise) return warmupPromise
+  warmupPromise = warmupService({ showTip: false, retries: 8 }).catch(() => {
+    // 静默失败不打扰用户，等真正发请求时再走正常流程
+  }).then(() => {
+    warmupPromise = null
+  })
   return warmupPromise
 }
 
@@ -217,6 +239,7 @@ module.exports = {
   request,
   adminRequest,
   warmupService,
+  warmupInBackground,
   ensureServiceReady,
   currentUser,
   requireUser,
