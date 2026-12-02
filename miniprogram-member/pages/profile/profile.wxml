@@ -57,5 +57,23 @@
     </view>
     <view class="arrow">›</view>
   </view>
+
+  <!-- v8.10.1 诊断信息：报问题时截这一块即可定位 -->
+  <view class="card diag-card">
+    <view class="card-head">
+      <view class="card-title"><view class="card-bar"></view>诊断信息</view>
+      <view class="diag-clear" bindtap="clearLog">清空</view>
+    </view>
+    <view class="diag-ver">{{version}} · 构建 {{build}} · {{git}}</view>
+    <view class="diag-list" wx:if="{{diagLog.length > 0}}">
+      <view class="diag-row" wx:for="{{diagLog}}" wx:key="id">
+        <text class="diag-p">{{item.p}}</text>
+        <text class="diag-s {{item.ok ? 'diag-ok' : 'diag-bad'}}">{{item.s}}</text>
+        <text class="diag-ms">{{item.ms}}ms</text>
+        <text class="diag-e" wx:if="{{item.e}}">{{item.e}}</text>
+      </view>
+    </view>
+    <view class="diag-empty" wx:else>暂无请求记录</view>
+  </view>
   <nav-bar />
 </view>

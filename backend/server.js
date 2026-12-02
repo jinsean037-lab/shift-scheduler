@@ -451,6 +451,7 @@ app.get('/api/health', (req, res) => {
   res.json({
     ok: true,
     time: new Date().toISOString(),
+    version: 'v8.10.1',
     db: dbClient ? 'mongo' : (useFileFallback ? 'file' : 'connecting'),
     uptime: Math.round(process.uptime())
   })

@@ -2,6 +2,40 @@
   padding-top: 24rpx;
 }
 
+/* ========== 加载失败提示（v8.10.1） ========== */
+.load-error {
+  background: #fff;
+  border: 2rpx solid #fecaca;
+  border-radius: 20rpx;
+  padding: 28rpx;
+  margin-bottom: 24rpx;
+  box-shadow: 0 8rpx 20rpx rgba(185, 28, 28, 0.08);
+}
+
+.load-error-title {
+  font-size: 30rpx;
+  font-weight: 600;
+  color: #b91c1c;
+  margin-bottom: 12rpx;
+}
+
+.load-error-msg {
+  font-size: 24rpx;
+  color: #64748b;
+  line-height: 1.6;
+  word-break: break-all;
+  margin-bottom: 20rpx;
+}
+
+.load-error-btn {
+  display: inline-block;
+  padding: 12rpx 32rpx;
+  border-radius: 999rpx;
+  background: #b91c1c;
+  color: #fff;
+  font-size: 26rpx;
+}
+
 /* ========== 周概览 ========== */
 .week-summary {
   position: relative;

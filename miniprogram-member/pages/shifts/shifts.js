@@ -1,4 +1,4 @@
-const { request, requireUser, toast, slotLabel } = require('../../utils/api')
+const { request, requireUser, toast, slotLabel, logError } = require('../../utils/api')
 
 // v7.7 忙碌程度五档（与打卡页一致）
 const BUSY_EMOJI = { 1: '😌', 2: '😊', 3: '😐', 4: '😫', 5: '🤯' }
@@ -36,13 +36,20 @@ Page({
       avgAll: '',
       avgEmoji: '',
       busyClass: 'busy-none'
-    }
+    },
+    // v8.10.1
+    loadFailed: false,
+    loadError: ''
   },
   onShow() {
     this.loadShifts()
   },
   onPullDownRefresh() {
     this.loadShifts().finally(() => wx.stopPullDownRefresh())
+  },
+  // v8.10.1：重试
+  reload() {
+    this.loadShifts()
   },
   async loadShifts() {
     const user = requireUser()
@@ -119,6 +126,8 @@ Page({
         monthLabel,
         weekDays,
         weekRange,
+        loadFailed: false,
+        loadError: '',
         stats: {
           totalSlots: totalSlots,
           myCount: myWeekCount,
@@ -129,6 +138,9 @@ Page({
         }
       })
     } catch (e) {
+      // v8.10.1：记一条带堆栈的诊断日志，方便在「我的」页查看
+      logError('shifts.loadShifts', e)
+      this.setData({ loadFailed: true, loadError: e.message || '加载失败' })
       toast(e.message || '加载失败')
     }
   }

@@ -1,4 +1,11 @@
 <view class="page shifts-page">
+  <!-- v8.10.1 加载失败提示（原来失败时页面一片空白，用户不知道发生了什么） -->
+  <view class="load-error" wx:if="{{loadFailed}}">
+    <view class="load-error-title">班次数据加载失败</view>
+    <view class="load-error-msg">{{loadError}}</view>
+    <view class="load-error-btn" bindtap="reload">重试</view>
+  </view>
+
   <!-- 周概览 -->
   <view class="week-summary">
     <view class="ws-top">

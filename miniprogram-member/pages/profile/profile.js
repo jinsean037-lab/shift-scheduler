@@ -1,5 +1,6 @@
-const { request, requireUser, toast, clearCache } = require('../../utils/api')
+const { request, requireUser, toast, clearCache, getDiagLog, clearDiagLog } = require('../../utils/api')
 const tabbar = require('../../utils/tabbar')
+const version = require('../../utils/version')
 
 Page({
   data: {
@@ -15,10 +16,25 @@ Page({
       dorm: '',
       phone: ''
     },
-    saving: false
+    saving: false,
+    // v8.10.1：诊断信息
+    version: version.VERSION,
+    build: version.BUILD_TIME,
+    git: version.GIT,
+    diagLog: []
   },
   onShow() {
     this.loadProfile()
+    this.loadDiag()
+  },
+  // v8.10.1：加载最近请求日志（排查问题时截这张卡就行）
+  loadDiag() {
+    this.setData({ diagLog: getDiagLog() })
+  },
+  clearLog() {
+    clearDiagLog()
+    this.setData({ diagLog: [] })
+    toast('已清空诊断日志')
   },
   async loadProfile() {
     const user = requireUser()

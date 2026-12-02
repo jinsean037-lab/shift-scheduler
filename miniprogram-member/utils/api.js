@@ -74,6 +74,54 @@ function clearCache() {
   } catch (e) {}
 }
 
+// ========== v8.10.1 请求诊断日志 ==========
+// 记录最近若干条请求的路径 / 状态码 / 耗时 / 错误信息，
+// 在「我的」页显示。以后再遇到「某个页面报错 / 数据不对」，
+// 截一张「我的」页的诊断信息图就能定位，不用反复来回试。
+const LOG_KEY = 'apiDiagLog'
+const LOG_MAX = 12
+
+function pushLog(entry) {
+  try {
+    const list = wx.getStorageSync(LOG_KEY) || []
+    entry.id = 'l' + Date.now().toString(36) + Math.floor(Math.random() * 1000).toString(36)
+    list.unshift(entry)
+    wx.setStorageSync(LOG_KEY, list.slice(0, LOG_MAX))
+  } catch (e) {}
+}
+
+function shortPath(url) {
+  return String(url || '').replace(/^https?:\/\/[^/]+/i, '')
+}
+
+// 记录一次页面级错误（带堆栈第一行）
+function logError(where, err) {
+  const msg = (err && err.message) || String(err || '')
+  const stack = (err && err.stack) || ''
+  const line2 = stack.split('\n')[1] ? stack.split('\n')[1].trim() : ''
+  pushLog({
+    p: where,
+    s: 'JS',
+    ms: 0,
+    ok: false,
+    e: msg + (line2 ? '  @ ' + line2 : '')
+  })
+}
+
+function getDiagLog() {
+  try {
+    return wx.getStorageSync(LOG_KEY) || []
+  } catch (e) {
+    return []
+  }
+}
+
+function clearDiagLog() {
+  try {
+    wx.removeStorageSync(LOG_KEY)
+  } catch (e) {}
+}
+
 function baseUrl() {
   return (app.globalData && app.globalData.apiBase) || 'https://shift-scheduler-93l6.onrender.com/api'
 }
@@ -88,6 +136,7 @@ function delay(ms) {
 
 function rawRequest(path, options = {}) {
   const url = /^https?:\/\//.test(path) ? path : baseUrl() + path
+  const started = Date.now()
   return new Promise((resolve, reject) => {
     wx.request({
       url,
@@ -96,16 +145,20 @@ function rawRequest(path, options = {}) {
       header: Object.assign({ 'Content-Type': 'application/json' }, options.header || {}),
       timeout: options.timeout || 20000,
       success(res) {
-        if (res.statusCode >= 200 && res.statusCode < 300) resolve(res.data || {})
-        else {
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          pushLog({ p: shortPath(url), s: res.statusCode, ms: Date.now() - started, ok: true, e: '' })
+          resolve(res.data || {})
+        } else {
           const err = new Error((res.data && (res.data.msg || res.data.error)) || '请求失败')
           err.statusCode = res.statusCode
+          pushLog({ p: shortPath(url), s: res.statusCode, ms: Date.now() - started, ok: false, e: err.message })
           reject(err)
         }
       },
       fail(err) {
         const e = new Error(err.errMsg || '网络错误')
         e.isNetworkError = true
+        pushLog({ p: shortPath(url), s: 'NET', ms: Date.now() - started, ok: false, e: e.message })
         reject(e)
       }
     })
@@ -365,6 +418,9 @@ module.exports = {
   warmupInBackground,
   ensureServiceReady,
   clearCache,
+  logError,
+  getDiagLog,
+  clearDiagLog,
   currentUser,
   requireUser,
   toast,
