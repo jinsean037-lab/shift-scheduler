@@ -1,0 +1,231 @@
+/* ========== 管理员端 · 排班设置 ========== */
+.ad-page {
+  padding-bottom: 40rpx;
+}
+
+/* 键值展示 */
+.ad-kv {
+  background: #f7f8fa;
+  border-radius: 12rpx;
+  padding: 20rpx 24rpx;
+  margin-bottom: 20rpx;
+}
+
+.ad-kv-label {
+  font-size: 22rpx;
+  color: #9ca3af;
+  margin-bottom: 6rpx;
+}
+
+.ad-kv-value {
+  font-size: 28rpx;
+  font-weight: 700;
+  color: #111827;
+}
+
+/* 按钮行 */
+.ad-btn-row {
+  display: flex;
+  gap: 16rpx;
+}
+
+.ad-btn {
+  font-size: 26rpx;
+  margin-top: 8rpx;
+}
+
+.ad-btn-row .ad-btn {
+  flex: 1;
+  margin-top: 0;
+}
+
+/* 提示 */
+.ad-tip {
+  background: #fff8e1;
+  border-left: 6rpx solid #d97706;
+  border-radius: 12rpx;
+  padding: 16rpx 20rpx;
+  font-size: 22rpx;
+  color: #92400e;
+  line-height: 1.6;
+  margin-bottom: 18rpx;
+}
+
+/* 时段列表 */
+.ad-slot {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  padding: 18rpx 0;
+  border-bottom: 1rpx solid #edf0f2;
+}
+
+.ad-slot:last-child {
+  border-bottom: 0;
+}
+
+.ad-slot-id {
+  min-width: 88rpx;
+  font-size: 22rpx;
+  color: #8B1A1A;
+  font-weight: 700;
+  background: #fdf2f2;
+  border-radius: 8rpx;
+  padding: 6rpx 12rpx;
+  text-align: center;
+}
+
+.ad-slot-label {
+  flex: 1;
+  font-size: 27rpx;
+  color: #111827;
+  font-weight: 600;
+}
+
+.ad-slot-period {
+  font-size: 22rpx;
+  color: #9ca3af;
+}
+
+/* 排班矩阵 */
+.ad-grid {
+  border: 1rpx solid #e5e7eb;
+  border-radius: 12rpx;
+  overflow: hidden;
+}
+
+.ad-grid-head,
+.ad-grid-row {
+  display: flex;
+  align-items: stretch;
+}
+
+.ad-grid-head {
+  background: #f7f8fa;
+}
+
+.ad-grid-row {
+  border-top: 1rpx solid #edf0f2;
+}
+
+.ad-grid-cell {
+  flex: 1;
+  min-width: 0;
+  padding: 12rpx 8rpx;
+  font-size: 21rpx;
+  text-align: center;
+  border-right: 1rpx solid #edf0f2;
+}
+
+.ad-grid-cell:last-child {
+  border-right: 0;
+}
+
+.ad-grid-day {
+  flex: 0 0 92rpx;
+  max-width: 92rpx;
+  font-weight: 700;
+  color: #374151;
+  background: #fbfbfc;
+}
+
+.ad-grid-slot {
+  color: #6b7280;
+  font-weight: 600;
+}
+
+.ad-grid-head .ad-grid-slot {
+  color: #374151;
+}
+
+.ad-member {
+  display: inline-block;
+  background: #fdf2f2;
+  color: #8B1A1A;
+  border-radius: 8rpx;
+  padding: 4rpx 10rpx;
+  margin: 4rpx 2rpx;
+  font-size: 21rpx;
+  font-weight: 600;
+}
+
+.ad-member-x {
+  color: #b91c1c;
+  margin-left: 4rpx;
+  font-weight: 700;
+}
+
+.ad-cell-empty {
+  color: #d1d5db;
+  font-size: 21rpx;
+}
+
+/* 候补名单 */
+.ad-wl {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12rpx;
+  padding: 18rpx 0;
+  border-bottom: 1rpx solid #edf0f2;
+}
+
+.ad-wl:last-child {
+  border-bottom: 0;
+}
+
+.ad-wl-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.ad-wl-name {
+  font-size: 27rpx;
+  font-weight: 700;
+  color: #111827;
+}
+
+.ad-wl-detail {
+  font-size: 22rpx;
+  color: #9ca3af;
+  margin-top: 4rpx;
+}
+
+.ad-wl-actions {
+  display: flex;
+  gap: 12rpx;
+  width: 100%;
+  margin-top: 8rpx;
+}
+
+.ad-status {
+  font-size: 22rpx;
+  font-weight: 700;
+  padding: 6rpx 14rpx;
+  border-radius: 999rpx;
+  background: #f3f4f6;
+  color: #6b7280;
+  white-space: nowrap;
+}
+
+.ad-status.pending {
+  background: #fff7ed;
+  color: #d97706;
+}
+
+.ad-status.approved {
+  background: #ecfdf5;
+  color: #15803d;
+}
+
+.ad-status.rejected {
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+.ad-act {
+  flex: 1;
+  font-size: 24rpx;
+  margin: 0;
+  padding: 0;
+}

@@ -64,4 +64,5 @@
     </block>
     <view wx:else class="empty">暂无换班或代班申请</view>
   </view>
+  <nav-bar />
 </view>

@@ -1,0 +1,55 @@
+/* 占位：留在文档流里，给固定导航条让出高度（避免遮住页面最后一张卡片） */
+.nb-holder {
+  height: 104rpx;
+  padding-bottom: env(safe-area-inset-bottom);
+  box-sizing: content-box;
+}
+
+.nb {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 104rpx;
+  background: #ffffff;
+  border-top: 1rpx solid #eceef1;
+  display: flex;
+  align-items: center;
+  box-shadow: 0 -4rpx 16rpx rgba(15, 23, 42, 0.04);
+  z-index: 100;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.nb-item {
+  flex: 1;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.nb-icon {
+  font-size: 36rpx;
+  line-height: 1.1;
+  opacity: 0.55;
+  transition: opacity 0.15s;
+}
+
+.nb-text {
+  font-size: 19rpx;
+  color: #9aa1ab;
+  margin-top: 4rpx;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+
+.nb-item.on .nb-icon {
+  opacity: 1;
+  transform: translateY(-2rpx);
+}
+
+.nb-item.on .nb-text {
+  color: #8B1A1A;
+  font-weight: 700;
+}

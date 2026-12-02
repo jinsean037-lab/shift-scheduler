@@ -4,9 +4,12 @@
     <view class="hero-dot hero-dot-2"></view>
     <view class="hero-main">
       <view class="hero-name">{{userName}}</view>
-      <view class="hero-date">个人信息维护</view>
+      <view class="hero-date">{{modeLabel}}</view>
     </view>
-    <view class="hero-tag" bindtap="logout">退出登录</view>
+    <view class="hero-actions">
+      <view class="hero-tag hero-tag-btn {{isAdmin ? '' : 'hidden'}}" bindtap="toggleMode">{{isAdmin ? (isAdminMode ? '返回助理端' : '切换管理员端') : '成员'}}</view>
+      <view class="hero-tag" bindtap="logout">退出登录</view>
+    </view>
   </view>
 
   <view class="card">
@@ -54,4 +57,5 @@
     </view>
     <view class="arrow">›</view>
   </view>
+  <nav-bar />
 </view>

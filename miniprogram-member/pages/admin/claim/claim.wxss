@@ -1,0 +1,136 @@
+/* 管理员端 · 工时申报设置 */
+.ad-page {
+  padding-bottom: 40rpx;
+}
+
+/* ===== 状态徽章 ===== */
+.ad-badge {
+  font-size: 22rpx;
+  font-weight: 700;
+  padding: 6rpx 18rpx;
+  border-radius: 999rpx;
+  background: #f3f4f6;
+  color: #6b7280;
+  white-space: nowrap;
+}
+
+.ad-badge.on {
+  background: #e8f5e9;
+  color: #15803d;
+}
+
+.ad-badge.off {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+/* ===== 年月选择 ===== */
+.ad-picker-row {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+}
+
+.ad-picker {
+  flex: 1;
+  text-align: center;
+}
+
+.ad-warn {
+  font-size: 23rpx;
+  color: #b91c1c;
+  background: #fee2e2;
+  border-radius: 12rpx;
+  padding: 14rpx 18rpx;
+  margin-bottom: 18rpx;
+  line-height: 1.5;
+}
+
+/* ===== 列表 ===== */
+.ad-list {
+  margin-bottom: 8rpx;
+}
+
+.ad-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+  padding: 20rpx 0;
+  border-bottom: 1rpx solid #edf0f2;
+}
+
+.ad-item:last-child {
+  border-bottom: 0;
+}
+
+.ad-item-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.ad-item-title {
+  font-size: 28rpx;
+  font-weight: 700;
+  color: #111827;
+}
+
+.ad-item-desc {
+  font-size: 22rpx;
+  color: #9ca3af;
+  margin-top: 4rpx;
+}
+
+.ad-del {
+  font-size: 24rpx;
+  color: #b91c1c;
+  background: #fee2e2;
+  border-radius: 999rpx;
+  padding: 8rpx 24rpx;
+  white-space: nowrap;
+}
+
+.ad-add-btn {
+  width: 100%;
+  font-size: 26rpx;
+  margin-bottom: 16rpx;
+}
+
+/* ===== 表单区 ===== */
+.ad-form {
+  margin-top: 18rpx;
+  padding-top: 22rpx;
+  border-top: 1rpx dashed #e5e7eb;
+}
+
+/* ===== 申报进度 ===== */
+.ad-sub-right {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.ad-sub-hours {
+  font-size: 24rpx;
+  color: #7f1d1d;
+  font-weight: 700;
+  margin-bottom: 6rpx;
+}
+
+.ad-tag {
+  font-size: 22rpx;
+  font-weight: 600;
+  padding: 6rpx 16rpx;
+  border-radius: 999rpx;
+  background: #f3f4f6;
+  color: #6b7280;
+}
+
+.ad-tag.ok {
+  background: #e8f5e9;
+  color: #15803d;
+}
+
+.ad-tag.bad {
+  background: #fee2e2;
+  color: #b91c1c;
+}

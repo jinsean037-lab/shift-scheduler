@@ -96,6 +96,51 @@ function currentUser() {
   return wx.getStorageSync('memberUser') || null
 }
 
+// 管理员请求：自动带上 X-Admin-Token（登录时下发的 token）
+// 注意：后端的 adminSessions 是内存 Map，服务重启后旧 token 会失效。
+// 这里在收到 401 时自动用已保存的姓名密码重新登录换新 token，再重试一次。
+async function adminRequest(path, options = {}) {
+  const user = currentUser()
+  let token = (user && user.adminToken) || wx.getStorageSync('adminToken') || ''
+  const header = Object.assign({}, options.header || {})
+  if (token) header['X-Admin-Token'] = token
+  try {
+    return await request(path, Object.assign({}, options, { header: header }))
+  } catch (err) {
+    if (err && err.statusCode === 401) {
+      const fresh = await refreshAdminToken()
+      if (fresh) {
+        const retryHeader = Object.assign({}, options.header || {})
+        retryHeader['X-Admin-Token'] = fresh
+        return request(path, Object.assign({}, options, { header: retryHeader }))
+      }
+    }
+    throw err
+  }
+}
+
+// 重新登录换取新的管理员 token
+async function refreshAdminToken() {
+  const user = currentUser()
+  if (!user || !user.name || !user.password) return ''
+  try {
+    const data = await request('/login', {
+      method: 'POST',
+      data: { name: user.name, password: user.password },
+      skipWarmup: true
+    })
+    if (!data || !data.ok || !data.adminToken) return ''
+    wx.setStorageSync('adminToken', data.adminToken)
+    user.adminToken = data.adminToken
+    wx.setStorageSync('memberUser', user)
+    const app = getApp()
+    if (app && app.globalData) app.globalData.user = user
+    return data.adminToken
+  } catch (_) {
+    return ''
+  }
+}
+
 function requireUser() {
   const user = currentUser()
   if (!user || !user.name) {
@@ -170,6 +215,7 @@ function getLocation() {
 
 module.exports = {
   request,
+  adminRequest,
   warmupService,
   ensureServiceReady,
   currentUser,

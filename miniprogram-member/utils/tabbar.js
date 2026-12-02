@@ -1,0 +1,120 @@
+// v8.8 导航与模式状态管理
+// 说明：微信原生 tabBar.list 最多 5 项，且 list 内的页面才能被 switchTab。
+// 本项目助理端最多 6 项（打卡/班次/选班/申报/换代班/我的）、管理员端 6 项，
+// 因此放弃原生 tabBar，改用自研 components/nav-bar 组件 + wx.reLaunch 切换。
+const { request } = require('./api')
+
+const app = getApp()
+const TTL = 60 * 1000
+let cache = { ts: 0, selectOpen: false, claimOpen: false }
+
+// 导航项定义（need 对应 globalData 上的开关字段）
+const NAV = {
+  assistant: [
+    { route: 'pages/index/index', text: '打卡', icon: '📍' },
+    { route: 'pages/shifts/shifts', text: '班次', icon: '🗓' },
+    { route: 'pages/select/select', text: '选班', icon: '✋', need: 'selectOpen' },
+    { route: 'pages/overtime/overtime', text: '申报', icon: '📝', need: 'claimOpen' },
+    { route: 'pages/exchange/exchange', text: '换代班', icon: '🔄' },
+    { route: 'pages/profile/profile', text: '我的', icon: '👤' }
+  ],
+  admin: [
+    { route: 'pages/admin/stats/stats', text: '统计', icon: '📊' },
+    { route: 'pages/admin/holiday/holiday', text: '调休', icon: '🗓' },
+    { route: 'pages/admin/claim/claim', text: '申报设置', icon: '📝' },
+    { route: 'pages/admin/schedule/schedule', text: '排班', icon: '🧩' },
+    { route: 'pages/admin/review/review', text: '审核', icon: '✅' },
+    { route: 'pages/profile/profile', text: '我的', icon: '👤' }
+  ]
+}
+
+function currentUser() {
+  return (app && app.globalData && app.globalData.user) || wx.getStorageSync('memberUser') || null
+}
+
+function isAdmin() {
+  const u = currentUser()
+  if (!u) return false
+  if (app && app.globalData && app.globalData.isAdmin) return true
+  return u.role === 'admin' || !!u.isAdmin
+}
+
+function getMode() {
+  if (!isAdmin()) return 'assistant'
+  if (app && app.globalData && app.globalData.appMode === 'admin') return 'admin'
+  return 'assistant'
+}
+
+// 当前模式下应该显示的导航项
+function getNavItems() {
+  const g = (app && app.globalData) || {}
+  const mode = g.appMode === 'admin' && g.isAdmin ? 'admin' : 'assistant'
+  const all = NAV[mode] || NAV.assistant
+  const list = []
+  for (let i = 0; i < all.length; i++) {
+    const it = all[i]
+    if (!it.need || g[it.need]) {
+      list.push({ route: it.route, text: it.text, icon: it.icon })
+    }
+  }
+  return list
+}
+
+// 同步功能开关（选班是否开放 / 工时申报是否开放）
+function syncState(force) {
+  const u = currentUser()
+  if (!u || !u.name) return Promise.resolve()
+  const now = Date.now()
+  if (!force && now - cache.ts < TTL) {
+    applyCache()
+    return Promise.resolve()
+  }
+  return Promise.all([
+    request('/member/select-status?name=' + encodeURIComponent(u.name)),
+    request('/worktime-claim/status')
+  ]).then(function (res) {
+    const sel = res[0] || {}
+    const claim = res[1] || {}
+    const wtc = claim.workTimeClaim || {}
+    cache = {
+      ts: now,
+      selectOpen: !!(sel.ok && sel.selectOpen),
+      claimOpen: !!(wtc.isOpen && wtc.year && wtc.month)
+    }
+    applyCache()
+  }).catch(function () {
+    // 网络失败时保留上一次的状态，不清空
+    applyCache()
+  })
+}
+
+function applyCache() {
+  if (!app || !app.globalData) return
+  app.globalData.selectOpen = cache.selectOpen
+  app.globalData.claimOpen = cache.claimOpen
+  app.globalData.isAdmin = isAdmin()
+}
+
+// 切换身份（助理端 <-> 管理员端）
+function setMode(mode) {
+  const m = mode === 'admin' && isAdmin() ? 'admin' : 'assistant'
+  if (app && app.globalData) app.globalData.appMode = m
+  wx.setStorageSync('appMode', m)
+  return m
+}
+
+// 切换身份后要跳转的落地页
+function homeRoute(mode) {
+  return mode === 'admin' ? '/pages/admin/stats/stats' : '/pages/index/index'
+}
+
+module.exports = {
+  NAV,
+  syncState,
+  getNavItems,
+  setMode,
+  getMode,
+  isAdmin,
+  currentUser,
+  homeRoute
+}

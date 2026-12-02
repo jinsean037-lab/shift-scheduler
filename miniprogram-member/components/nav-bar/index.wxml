@@ -1,0 +1,14 @@
+<view class="nb-holder">
+  <view class="nb">
+    <view
+      class="nb-item {{index === selected ? 'on' : ''}}"
+      wx:for="{{list}}"
+      wx:key="route"
+      data-route="{{item.route}}"
+      bindtap="onTap"
+    >
+      <view class="nb-icon">{{item.icon}}</view>
+      <view class="nb-text">{{item.text}}</view>
+    </view>
+  </view>
+</view>

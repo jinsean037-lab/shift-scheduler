@@ -778,3 +778,105 @@ NaN
 - `setData` 里不要用对象展开（`...xxx`），小程序端编译可能不支持，改成逐字段赋值
 - 小程序 `setData` 的对象不能直接写 `...spread`，`checkButtonState()` 返回值要拆字段再传
 
+## 选班搬入小程序 + 自研底部导航 + 管理员端搬入小程序（v8.8，2026-12-02）
+
+### 0. 一句话架构决策：为什么放弃原生 tabBar
+
+用户要求「底部导航栏随选班/申报开关动态增删」+「管理员端整页切换后仍有导航栏」。
+微信原生 `tabBar.list` **硬上限 5 项**，且 `custom: true` 也不放宽（`list` 里第 6 项会被 `switchTab` 拒绝，
+开发者工具直接报「tabBar.list 不能超过 5 个」）。而本项目需要：
+
+- 助理端：打卡 / 班次 / **[选班]** / **[申报]** / 换代班 / 我的 → 最多 **6 项**
+- 管理员端：统计 / 调休 / 申报设置 / 排班 / 审核 / 我的 → **6 项**
+
+6 > 5 ⇒ 原生 tabBar 走不通。最终方案：**彻底移除 `app.json` 的 `tabBar` 配置**，
+改用自研组件 `miniprogram-member/components/nav-bar/`，每个页面 WXML 末尾放 `<nav-bar />`，
+点击时用 `wx.reLaunch` 切换（页面栈始终 1 层，行为等价于 tab 切换）。
+
+⚠️ 连带影响（改导航时必须同步）：
+
+- 所有 `wx.switchTab(...)` 全部改成 `wx.reLaunch({ url })`（本轮改了 login / index / overtime 三处）
+- `app.json` 的 `pages` 必须注册**全部 13 个页面**，否则 `reLaunch` 会失败
+- 每个页面的 `.json` 要加 `"usingComponents": { "nav-bar": "/components/nav-bar/index" }`
+- 导航条是 `position: fixed`，组件内额外放了 `.nb-holder`（流内占位 104rpx），
+  保证最后一张卡片不被遮挡；**选班页的固定确认条要抬到导航条之上**（`bottom: calc(104rpx + env(safe-area-inset-bottom))`）
+- `custom-tab-bar/` 目录已删除（原生 tabBar 移除后它是死代码，留在仓库会被误当成还在用）
+
+### 1. 导航项定义与状态同步
+
+`miniprogram-member/utils/tabbar.js` 是唯一的导航配置源：
+
+- `NAV.assistant` / `NAV.admin` 两套定义，`need` 字段对应 `globalData` 上的开关（`selectOpen` / `claimOpen`）
+- `getNavItems()` 按当前模式 + 开关过滤出实际要显示的项
+- `syncState(force)`：并发拉 `GET /member/select-status` + `GET /worktime-claim/status`，TTL 60s 缓存；
+  网络失败时**保留上一次状态不清空**（避免弱网时导航项突然消失）
+- `setMode(mode)` / `getMode()` / `isAdmin()` / `homeRoute(mode)`：身份切换与落地页
+- `components/nav-bar/index.js` 用 `pageLifetimes.show` 在每次页面显示时同步开关并重绘，
+  所以**各业务页不用改 onShow**，导航项会自己跟上开关变化
+
+实测行为（已跑通）：
+
+| 场景 | 导航项 |
+|---|---|
+| 平时（选班/申报都关） | 打卡 / 班次 / 换代班 / 我的（4 项） |
+| 选班开启 | + 选班（5 项） |
+| 申报开启 | + 申报（5 项） |
+| 两个都开 | 6 项 |
+| 管理员端 | 统计 / 调休 / 申报设置 / 排班 / 审核 / 我的（6 项） |
+
+### 2. 选班页（`pages/select/select`）
+
+**防误触的两阶段确认**：点格子只是「选中」（橙色高亮 + 底部出现确认条），
+必须再点底部「确认选班」才真正调 `POST /api/select`；再点一次同一格可取消。
+
+- 网格布局：每天一张卡，卡内 4 个时段格子，显示时段名 / `已选人数/上限` / 状态
+- 四种状态：`可选` / `已选`（绿色 + ✓）/ `候补中`（蓝色）/ `已满 · 可候补`（灰色）
+- 点「已满」格子 → 弹 `wx.showModal` 二次确认后才 `POST /api/waitlist`（避免误入候补）
+- 「已选」的格子点了只提示「如需调整请联系管理员」——**后端没有成员退选接口**
+  （只有管理员 `/api/admin/unassign`），所以成员端只能选/候补，不能退
+- 候补可退出：`POST /api/waitlist/cancel`（有二次确认）
+- 新增后端接口 `GET /api/member/select-status?name=`：一次拉齐
+  `selectOpen / reason / startTime / scheduleStart / scheduleEnd / confirmed / maxPerSlot / timeSlots / days / schedule / mySlots / myWaitlist`
+
+### 3. 管理员端搬入小程序
+
+被设为管理员的同学（`store.adminMembers`）登录后，后端 `/api/login` 会下发 `isAdmin: true` + `adminToken`；
+**非管理员成员完全看不到切换入口**（`profile.wxml` 里 `hero-tag-btn` 带 `hidden` 类）。
+
+- **切换按钮位置**：我的页顶部，**「退出登录」左边**（`.hero-actions` 容器内并排）
+- 点击切换 → `setMode()` → `wx.reLaunch(homeRoute(mode))`：进管理员端落到「月度统计」，回助理端落到「打卡」
+- 模式持久化在 `wx.setStorageSync('appMode')`，`app.js` 的 `onLaunch` 恢复
+- 管理员端 5 个页面（对应网页端功能）：
+
+| 小程序页 | 对应网页端功能 | 主要接口 |
+|---|---|---|
+| `pages/admin/stats/stats` | 月度统计 | `GET /admin/monthly-shifts?year&month` |
+| `pages/admin/holiday/holiday` | 节假日调休 | `GET/PUT /admin/holiday-settings` |
+| `pages/admin/claim/claim` | 工时申报设置 | `GET /admin/meetings`、`GET /admin/worktime-claim/all`、`POST /admin/worktime-claim/toggle` |
+| `pages/admin/schedule/schedule` | 换班开启与时间选择 | `POST /admin/start-time`、`POST /admin/settings`、`POST /admin/schedule-confirm`、`/admin/assign`、`/admin/unassign`、`/admin/waitlist/*` |
+| `pages/admin/review/review` | 补报与补签退审核 | `GET /overtime`、`GET /supp-checkouts`、`PUT /supp-checkout/:id/review` |
+
+后端字段坑（核对 `backend/server.js` 得到，别凭直觉写）：
+
+- `GET /admin/waitlist` 返回 `{ waitlist: [...] }`，**不是** `{ ok, list }`
+- `waitlist/approve` / `reject` / `assign` / `unassign` 的 body 都是 `{ name, day, slotId }`（不是 `{ id }`）
+- `GET /supp-checkouts` **需要管理员 token**（`server.js` 里 `requireAdmin` 拦了它），必须走 `adminRequest`
+- `GET /admin/worktime-claim/all` 的 `submissions` 是**数组**
+- `GET /admin/meetings` 必须带 `year` + `month`，返回字段叫 `weeks`（不是 `meetings`）
+- 后端**没有**修改 `timeSlots` 的接口 → 排班页的时段文字只读展示
+
+### 4. 管理员 token 的自动续期
+
+后端 `adminSessions` 是**内存 Map**（`server.js`），Render 重启即失效，12 小时 TTL。
+所以 `utils/api.js` 的 `adminRequest` 在收到 **401** 时会用本地保存的成员密码自动重新 `POST /login` 换新 token 并重试一次。
+登录时把密码存进 `memberUser`（`wx.setStorageSync('memberUser')`）就是这个用途。
+`refreshAdminToken()` 成功后会回写 storage 和 `globalData.user`。
+
+### 5. 本轮踩坑
+
+- **不要用原生 tabBar 做动态增删**：第 6 项一定失败，自研 `nav-bar` + `reLaunch` 才是可行解
+- `reLaunch` 会清空页面栈 → 页面里不能指望「返回上一页」，跨页跳转统一用 `reLaunch`
+- 固定底栏（选班页确认条）会和 fixed 导航条重叠，要么抬高 `bottom`，要么让组件自带流内占位
+- 本地 `backend/data/store.json` 是空数据且 `adminMembers` 为空，测管理员流程要临时注入名单；
+  **测完必须还原**（`store.json.testbak` 备份），别把本地脏数据带进提交
+- Chrome headless 截图到 `.minimax` 目录会「拒绝访问」，输出到项目目录即可

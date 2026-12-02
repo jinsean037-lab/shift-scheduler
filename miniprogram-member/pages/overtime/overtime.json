@@ -1,4 +1,7 @@
 {
   "navigationBarTitleText": "工时申报",
-  "enablePullDownRefresh": true
+  "enablePullDownRefresh": true,
+  "usingComponents": {
+    "nav-bar": "/components/nav-bar/index"
+  }
 }

@@ -1,0 +1,254 @@
+/* 管理员端 · 月度值班统计 */
+.ad-page {
+  padding-bottom: 40rpx;
+}
+
+/* ===== 年月切换 ===== */
+.ad-nav-card {
+  padding: 20rpx 24rpx;
+}
+
+.ad-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.ad-nav-btn {
+  width: 72rpx;
+  height: 72rpx;
+  line-height: 66rpx;
+  text-align: center;
+  border-radius: 16rpx;
+  background: #f7f8fa;
+  border: 1rpx solid #e5e7eb;
+  color: #8B1A1A;
+  font-size: 40rpx;
+  font-weight: 700;
+}
+
+.ad-hover {
+  background: #fdecec;
+}
+
+.ad-nav-mid {
+  flex: 1;
+  text-align: center;
+  min-width: 0;
+}
+
+.ad-nav-label {
+  font-size: 34rpx;
+  font-weight: 800;
+  color: #7f1d1d;
+  letter-spacing: 1rpx;
+}
+
+.ad-nav-sub {
+  font-size: 22rpx;
+  color: #9ca3af;
+  margin-top: 4rpx;
+}
+
+/* ===== 汇总 ===== */
+.ad-sum {
+  display: flex;
+  align-items: stretch;
+  justify-content: space-between;
+  margin-bottom: 18rpx;
+}
+
+.ad-sum-item {
+  flex: 1;
+  text-align: center;
+}
+
+.ad-sum-val {
+  font-size: 40rpx;
+  font-weight: 800;
+  color: #7f1d1d;
+  line-height: 1.2;
+}
+
+.ad-sum-val.pay {
+  color: #d97706;
+}
+
+.ad-sum-unit {
+  font-size: 24rpx;
+  font-weight: 600;
+  margin-left: 4rpx;
+}
+
+.ad-sum-label {
+  font-size: 23rpx;
+  color: #9ca3af;
+  margin-top: 4rpx;
+}
+
+/* ===== 状态小标签 ===== */
+.ad-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12rpx;
+}
+
+.ad-tag {
+  font-size: 22rpx;
+  font-weight: 600;
+  padding: 6rpx 16rpx;
+  border-radius: 999rpx;
+  background: #f3f4f6;
+  color: #6b7280;
+}
+
+.ad-tag.ok {
+  background: #e8f5e9;
+  color: #15803d;
+}
+
+.ad-tag.warn {
+  background: #fff7ed;
+  color: #d97706;
+}
+
+.ad-tag.bad {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.ad-tag.none {
+  background: #f3f4f6;
+  color: #6b7280;
+}
+
+/* ===== 成员卡片 ===== */
+.ad-member {
+  padding: 22rpx 0;
+  border-bottom: 1rpx solid #edf0f2;
+}
+
+.ad-member:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.ad-member-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+}
+
+.ad-member-left {
+  flex: 1;
+  min-width: 0;
+}
+
+.ad-member-name {
+  font-size: 30rpx;
+  font-weight: 700;
+  color: #111827;
+}
+
+.ad-member-sub {
+  font-size: 22rpx;
+  color: #9ca3af;
+  margin-top: 4rpx;
+}
+
+.ad-member-right {
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+}
+
+.ad-member-hours {
+  font-size: 28rpx;
+  font-weight: 700;
+  color: #7f1d1d;
+}
+
+.ad-member-pay {
+  font-size: 23rpx;
+  color: #d97706;
+}
+
+.ad-arrow {
+  font-size: 34rpx;
+  color: #cbd5e1;
+  transform: rotate(90deg);
+  transition: transform 0.2s;
+}
+
+.ad-arrow.up {
+  transform: rotate(-90deg);
+}
+
+/* ===== 班次明细 ===== */
+.ad-shifts {
+  margin-top: 16rpx;
+  background: #f9fafb;
+  border-radius: 16rpx;
+  padding: 8rpx 20rpx;
+}
+
+.ad-shift {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+  padding: 16rpx 0;
+  border-bottom: 1rpx solid #eef1f4;
+}
+
+.ad-shift:last-child {
+  border-bottom: 0;
+}
+
+.ad-shift-left {
+  flex: 1;
+  min-width: 0;
+}
+
+.ad-shift-date {
+  font-size: 26rpx;
+  color: #374151;
+  font-weight: 600;
+}
+
+.ad-shift-slot {
+  font-size: 22rpx;
+  color: #9ca3af;
+  margin-top: 2rpx;
+}
+
+.ad-shift-status {
+  font-size: 22rpx;
+  font-weight: 700;
+  padding: 6rpx 16rpx;
+  border-radius: 999rpx;
+  background: #f3f4f6;
+  color: #6b7280;
+  white-space: nowrap;
+}
+
+.ad-shift-status.ok {
+  background: #e8f5e9;
+  color: #15803d;
+}
+
+.ad-shift-status.supp {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.ad-shift-status.warn {
+  background: #fff7ed;
+  color: #d97706;
+}
+
+.ad-shift-status.bad {
+  background: #fee2e2;
+  color: #b91c1c;
+}

@@ -1,0 +1,84 @@
+<view class="page ad-page">
+  <!-- 年月切换 -->
+  <view class="card ad-nav-card">
+    <view class="ad-nav">
+      <view class="ad-nav-btn" hover-class="ad-hover" bindtap="prevMonth">‹</view>
+      <view class="ad-nav-mid">
+        <view class="ad-nav-label">{{monthLabel}}</view>
+        <view class="ad-nav-sub" wx:if="{{periodText}}">{{periodText}}</view>
+      </view>
+      <view class="ad-nav-btn" hover-class="ad-hover" bindtap="nextMonth">›</view>
+    </view>
+  </view>
+
+  <!-- 汇总 -->
+  <view class="card">
+    <view class="card-head">
+      <view class="card-title"><view class="card-bar"></view>本月汇总</view>
+      <view class="card-meta">共 {{members.length}} 人</view>
+    </view>
+    <view class="ad-sum">
+      <view class="ad-sum-item">
+        <view class="ad-sum-val">{{totals.total}}<text class="ad-sum-unit">次</text></view>
+        <view class="ad-sum-label">总值班次数</view>
+      </view>
+      <view class="ad-sum-item">
+        <view class="ad-sum-val">{{totals.totalHours}}<text class="ad-sum-unit">h</text></view>
+        <view class="ad-sum-label">总工时</view>
+      </view>
+      <view class="ad-sum-item">
+        <view class="ad-sum-val pay">{{totals.totalPay}}<text class="ad-sum-unit">元</text></view>
+        <view class="ad-sum-label">总报酬</view>
+      </view>
+    </view>
+    <view class="ad-counts">
+      <text class="ad-tag ok">已完成 {{totals.completed}}</text>
+      <text class="ad-tag warn">值班中 {{totals.inProgress}}</text>
+      <text class="ad-tag bad">缺勤 {{totals.missed}}</text>
+      <text class="ad-tag none">未开始 {{totals.pending}}</text>
+    </view>
+  </view>
+
+  <!-- 成员明细 -->
+  <view class="card" wx:if="{{members.length}}">
+    <view class="card-head">
+      <view class="card-title"><view class="card-bar"></view>成员明细</view>
+      <view class="card-meta">点击姓名展开班次</view>
+    </view>
+    <view class="ad-member" wx:for="{{members}}" wx:key="name">
+      <view class="ad-member-head" data-index="{{index}}" bindtap="toggleMember">
+        <view class="ad-member-left">
+          <view class="ad-member-name">{{item.name}}</view>
+          <view class="ad-member-sub">值班 {{item.total}} 次 · {{item.workDays}} 天</view>
+        </view>
+        <view class="ad-member-right">
+          <view class="ad-member-hours">{{item.totalHours}}h</view>
+          <view class="ad-member-pay">{{item.totalPay}} 元</view>
+          <view class="ad-arrow {{item.expanded ? 'up' : ''}}">›</view>
+        </view>
+      </view>
+      <view class="ad-counts">
+        <text class="ad-tag ok">已完成 {{item.completed}}</text>
+        <text class="ad-tag warn">值班中 {{item.inProgress}}</text>
+        <text class="ad-tag bad">缺勤 {{item.missed}}</text>
+        <text class="ad-tag none">未开始 {{item.pending}}</text>
+      </view>
+      <view class="ad-shifts" wx:if="{{item.expanded}}">
+        <view class="ad-shift" wx:for="{{item.shifts}}" wx:for-item="s" wx:key="key">
+          <view class="ad-shift-left">
+            <view class="ad-shift-date">{{s.dateLabel}} {{s.weekday}}</view>
+            <view class="ad-shift-slot">{{s.slotLabel}}</view>
+          </view>
+          <view class="ad-shift-status {{s.statusClass}}">{{s.statusText}}</view>
+        </view>
+        <view class="empty" wx:if="{{!item.shifts.length}}">本月没有排班</view>
+      </view>
+    </view>
+  </view>
+
+  <view class="card" wx:else>
+    <view class="empty" wx:if="{{!loading}}">本月暂无排班数据</view>
+    <view class="empty" wx:else>加载中...</view>
+  </view>
+  <nav-bar />
+</view>

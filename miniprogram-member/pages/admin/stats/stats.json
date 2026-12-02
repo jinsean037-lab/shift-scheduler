@@ -1,0 +1,7 @@
+{
+  "navigationBarTitleText": "月度统计",
+  "enablePullDownRefresh": true,
+  "usingComponents": {
+    "nav-bar": "/components/nav-bar/index"
+  }
+}

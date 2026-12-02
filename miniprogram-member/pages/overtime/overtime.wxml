@@ -176,4 +176,5 @@
       </view>
     </view>
   </view>
+  <nav-bar />
 </view>

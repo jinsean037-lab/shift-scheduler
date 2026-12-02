@@ -4505,7 +4505,69 @@ app.post('/api/supp-checkout', async (req, res) => {
   } catch (e) { res.json({ ok: false, msg: '服务器错误' }) }
 })
 
-// 获取补签退列表（管理员）
+// 成员：选班页数据（是否开放选班 + 各时段已选情况 + 我的选择）
+// 小程序「选班」页一次拉齐，避免多次请求
+app.get('/api/member/select-status', async (req, res) => {
+  try {
+    const name = req.query.name
+    if (!name) return res.status(400).json({ ok: false, msg: '缺少name参数' })
+    const store = await readStore()
+    if (!store.members.includes(name)) return res.json({ ok: false, msg: '成员不存在' })
+
+    const confirmed = !!(store.scheduleStart && store.scheduleEnd)
+    const beforeStart = isBeforeStartTime(store)
+    let selectOpen = true
+    let reason = ''
+    if (confirmed) {
+      selectOpen = false
+      reason = '排班表已确认生效，暂不可修改'
+    } else if (beforeStart) {
+      selectOpen = false
+      reason = '排班尚未开始，请等待管理员设置开始时间'
+    }
+
+    const schedule = store.schedule || {}
+    const timeSlots = store.timeSlots || defaultStore().timeSlots
+    const days = store.days || ['周一', '周二', '周三', '周四', '周五']
+
+    // 我已选的时段
+    const mySlots = []
+    days.forEach(day => {
+      const dayData = schedule[day]
+      if (!dayData || typeof dayData !== 'object') return
+      Object.keys(dayData).forEach(slotId => {
+        const list = dayData[slotId]
+        if (Array.isArray(list) && list.includes(name)) mySlots.push(day + '|' + slotId)
+      })
+    })
+
+    // 我的候补
+    const myWaitlist = (store.waitlist || [])
+      .filter(w => w.name === name)
+      .map(w => ({ day: w.day, slotId: w.slotId, time: w.time }))
+
+    res.json({
+      ok: true,
+      selectOpen,
+      reason,
+      startTime: store.startTime || null,
+      scheduleStart: store.scheduleStart || null,
+      scheduleEnd: store.scheduleEnd || null,
+      confirmed,
+      maxPerSlot: normalizeMaxPerSlot(store.maxPerSlot),
+      timeSlots,
+      days,
+      schedule,
+      mySlots,
+      myWaitlist
+    })
+  } catch (e) {
+    console.error('[member/select-status] error:', e)
+    res.status(500).json({ ok: false, msg: '服务器错误' })
+  }
+})
+
+// 成员：获取补签退列表（管理员）
 app.get('/api/supp-checkouts', async (req, res) => {
   try {
     const store = await readStore()

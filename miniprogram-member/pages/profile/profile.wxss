@@ -30,3 +30,20 @@
   font-size: 44rpx;
   line-height: 1;
 }
+
+/* ========== 顶部身份切换（v8.8） ========== */
+.hero-actions {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  flex-shrink: 0;
+}
+
+.hero-tag-btn {
+  display: inline-block;
+}
+
+.hero-tag-btn.hidden {
+  display: none;
+}

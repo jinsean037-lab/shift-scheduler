@@ -1,0 +1,7 @@
+{
+  "navigationBarTitleText": "选班",
+  "enablePullDownRefresh": true,
+  "usingComponents": {
+    "nav-bar": "/components/nav-bar/index"
+  }
+}

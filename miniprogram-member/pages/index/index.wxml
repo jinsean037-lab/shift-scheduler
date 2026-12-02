@@ -142,4 +142,5 @@
   </view>
 
   <!-- 工作补报：已独立成「工时申报」页（pages/overtime），这里只保留入口 -->
+  <nav-bar />
 </view>

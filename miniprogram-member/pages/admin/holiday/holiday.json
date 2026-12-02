@@ -1,0 +1,7 @@
+{
+  "navigationBarTitleText": "节假日调休",
+  "enablePullDownRefresh": true,
+  "usingComponents": {
+    "nav-bar": "/components/nav-bar/index"
+  }
+}

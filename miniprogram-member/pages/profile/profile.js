@@ -1,9 +1,13 @@
 const { request, requireUser, toast } = require('../../utils/api')
+const tabbar = require('../../utils/tabbar')
 
 Page({
   data: {
     userName: '',
     email: '',
+    isAdmin: false,
+    isAdminMode: false,
+    modeLabel: '个人信息维护',
     profile: {
       bankAccount: '',
       department: '岭南学院',
@@ -19,7 +23,14 @@ Page({
   async loadProfile() {
     const user = requireUser()
     if (!user) return
-    this.setData({ userName: user.name })
+    const isAdmin = tabbar.isAdmin()
+    const isAdminMode = tabbar.getMode() === 'admin'
+    this.setData({
+      userName: user.name,
+      isAdmin: isAdmin,
+      isAdminMode: isAdminMode,
+      modeLabel: isAdminMode ? '管理员端 · 个人信息维护' : '个人信息维护'
+    })
     try {
       const [profileData, emailData] = await Promise.all([
         request('/member/profile?name=' + encodeURIComponent(user.name)),
@@ -32,6 +43,16 @@ Page({
     } catch (e) {
       toast(e.message || '加载失败')
     }
+  },
+  // v8.8：切换助理端 / 管理员端（仅管理员可见入口）
+  toggleMode() {
+    if (!this.data.isAdmin) return
+    const next = this.data.isAdminMode ? 'assistant' : 'admin'
+    tabbar.setMode(next)
+    toast(next === 'admin' ? '已切换到管理员端' : '已返回助理端')
+    setTimeout(() => {
+      wx.reLaunch({ url: tabbar.homeRoute(next) })
+    }, 400)
   },
   onEmailInput(e) {
     this.setData({ email: e.detail.value })
@@ -64,7 +85,7 @@ Page({
         if (!String(p.studentId || '').trim()) missing.push('学号')
         if (!String(p.phone || '').trim()) missing.push('联系电话')
         if (missing.length) {
-          setTimeout(() => toast('还缺：' + missing.join('、')), 1800)
+          setTimeout(() => toast('还缺：' + missing.join('、'), 1800))
         } else {
           setTimeout(() => toast('信息已完善，可回「申报」页提交工时', 'none'), 1800)
         }
@@ -80,7 +101,12 @@ Page({
   },
   logout() {
     wx.removeStorageSync('memberUser')
-    getApp().globalData.user = null
+    wx.removeStorageSync('adminToken')
+    wx.removeStorageSync('appMode')
+    const app = getApp()
+    app.globalData.user = null
+    app.globalData.isAdmin = false
+    app.globalData.appMode = 'assistant'
     wx.reLaunch({ url: '/pages/login/login' })
   }
 })

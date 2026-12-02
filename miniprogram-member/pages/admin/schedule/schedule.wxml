@@ -1,0 +1,151 @@
+<view class="page ad-page">
+  <!-- 1. 选班开启时间 -->
+  <view class="card">
+    <view class="card-head">
+      <view class="card-title"><view class="card-bar"></view>选班开启时间</view>
+      <view class="card-meta">未到开始时间前成员不能选班</view>
+    </view>
+    <view class="card-desc">设置后，成员在此时间点之前无法选班 / 候补；留空表示不限制。</view>
+    <view class="ad-kv">
+      <view class="ad-kv-label">当前设置</view>
+      <view class="ad-kv-value">{{startTimeText}}</view>
+    </view>
+    <view class="field">
+      <view class="label">选班开始时间</view>
+      <picker mode="datetime" value="{{startTimeDraft}}" bindchange="onStartTimeChange">
+        <view class="picker">{{startTimeDraft || '点击选择开始时间'}}</view>
+      </picker>
+    </view>
+    <view class="ad-btn-row">
+      <button class="btn btn-main ad-btn" loading="{{saving}}" bindtap="saveStartTime">保存时间</button>
+      <button class="btn btn-ghost ad-btn" bindtap="clearStartTime">清除限制</button>
+    </view>
+  </view>
+
+  <!-- 2. 每时段人数上限 -->
+  <view class="card">
+    <view class="card-head">
+      <view class="card-title"><view class="card-bar"></view>每时段人数上限</view>
+      <view class="card-meta">当前 {{maxPerSlot}} 人</view>
+    </view>
+    <view class="card-desc">设置每个时段最多可选择的人数（1-10 的整数）。保存后立即影响成员选班、候补与手动分配。</view>
+    <view class="field">
+      <view class="label">人数上限</view>
+      <input class="input" type="number" value="{{maxPerSlotInput}}" bindinput="onMaxPerSlotInput" placeholder="1 - 10" placeholder-class="input-placeholder" />
+    </view>
+    <button class="btn btn-main ad-btn" loading="{{saving}}" bindtap="saveMaxPerSlot">保存上限</button>
+  </view>
+
+  <!-- 3. 时段设置（只读） -->
+  <view class="card">
+    <view class="card-head">
+      <view class="card-title"><view class="card-bar"></view>时段设置</view>
+      <view class="card-meta">{{slots.length}} 个时段</view>
+    </view>
+    <view class="card-desc">时段文字由后端统一配置，当前小程序端只做展示，暂不支持在此改写。</view>
+    <view class="ad-slot" wx:for="{{slots}}" wx:key="id">
+      <view class="ad-slot-id">{{item.id}}</view>
+      <view class="ad-slot-label">{{item.label}}</view>
+      <view class="ad-slot-period" wx:if="{{item.period}}">{{item.period}}</view>
+    </view>
+    <view class="empty" wx:if="{{!slots.length}}">暂无时段</view>
+  </view>
+
+  <!-- 4. 排班表与确认 -->
+  <view class="card">
+    <view class="card-head">
+      <view class="card-title"><view class="card-bar"></view>排班表</view>
+      <view class="card-meta">已排 {{assignedCount}} 人次</view>
+    </view>
+    <view class="card-desc">点击成员名字可以手动移除该班次；移除后成员可自行重新选班。</view>
+
+    <view class="ad-grid" wx:if="{{matrix.length}}">
+      <view class="ad-grid-head">
+        <view class="ad-grid-cell ad-grid-day">日期</view>
+        <view class="ad-grid-cell ad-grid-slot" wx:for="{{slots}}" wx:key="id">{{item.label}}</view>
+      </view>
+      <view class="ad-grid-row" wx:for="{{matrix}}" wx:key="day" wx:for-item="row">
+        <view class="ad-grid-cell ad-grid-day">{{row.day}}</view>
+        <view class="ad-grid-cell ad-grid-slot" wx:for="{{row.cells}}" wx:key="key" wx:for-item="cell">
+          <view class="ad-member" wx:for="{{cell.members}}" wx:key="name" wx:for-item="member" data-name="{{member.name}}" data-day="{{cell.day}}" data-slot="{{cell.slotId}}" bindtap="onRemoveMember">
+            {{member.name}}<text class="ad-member-x">×</text>
+          </view>
+          <view class="ad-cell-empty" wx:if="{{!cell.count}}">—</view>
+        </view>
+      </view>
+    </view>
+    <view class="empty" wx:else>暂无排班数据</view>
+  </view>
+
+  <!-- 手动安排成员 -->
+  <view class="card">
+    <view class="card-head">
+      <view class="card-title"><view class="card-bar"></view>手动安排班次</view>
+      <view class="card-meta">上限 {{maxPerSlot}} 人</view>
+    </view>
+    <view class="card-desc">管理员可以直接把某个成员安排到指定日期的时段；时段已满或该成员已在其中时后端会拒绝。</view>
+    <view class="field">
+      <view class="label">成员</view>
+      <picker mode="selector" range="{{members}}" value="{{memberIndex}}" bindchange="onAssignMemberChange">
+        <view class="picker">{{memberText}}</view>
+      </picker>
+    </view>
+    <view class="field">
+      <view class="label">日期</view>
+      <picker mode="selector" range="{{days}}" value="{{assignDayIndex}}" bindchange="onAssignDayChange">
+        <view class="picker">{{assignDayText}}</view>
+      </picker>
+    </view>
+    <view class="field">
+      <view class="label">时段</view>
+      <picker mode="selector" range="{{slots}}" range-key="label" value="{{assignSlotIndex}}" bindchange="onAssignSlotChange">
+        <view class="picker">{{assignSlotText}}</view>
+      </picker>
+    </view>
+    <button class="btn btn-main ad-btn" loading="{{saving}}" bindtap="assignMember">安排班次</button>
+  </view>
+
+  <!-- 候补名单 -->
+  <view class="card">
+    <view class="card-head">
+      <view class="card-title"><view class="card-bar"></view>候补名单</view>
+      <view class="card-meta">{{waitlist.length}} 条</view>
+    </view>
+    <view class="card-desc">成员在时段已满时可加入候补；批准后直接进入该班次。</view>
+    <view class="ad-wl" wx:for="{{waitlist}}" wx:key="key">
+      <view class="ad-wl-main">
+        <view class="ad-wl-name">{{item.name}}</view>
+        <view class="ad-wl-detail">{{item.day}} · {{item.slotLabel}}</view>
+      </view>
+      <view class="ad-status {{item.status}}">{{item.statusText}}</view>
+      <view class="ad-wl-actions" wx:if="{{item.status === 'pending'}}">
+        <button class="btn btn-ghost ad-act" data-name="{{item.name}}" data-day="{{item.day}}" data-slot="{{item.slotId}}" data-action="reject" bindtap="reviewWaitlist">拒绝</button>
+        <button class="btn btn-main ad-act" data-name="{{item.name}}" data-day="{{item.day}}" data-slot="{{item.slotId}}" data-action="approve" bindtap="reviewWaitlist">批准</button>
+      </view>
+    </view>
+    <view class="empty" wx:if="{{!waitlist.length}}">暂无候补申请</view>
+  </view>
+
+  <view class="card">
+    <view class="card-head">
+      <view class="card-title"><view class="card-bar"></view>确认排班生效</view>
+      <view class="card-meta" wx:if="{{confirmed}}">已确认</view>
+    </view>
+    <view class="card-desc">确认后当前排班会归档并立即生效，成员将不能再选班。请先核对上面的排班表。</view>
+    <view class="field">
+      <view class="label">排班开始日期</view>
+      <picker mode="date" value="{{scheduleStart}}" bindchange="onScheduleStartChange">
+        <view class="picker">{{scheduleStart || '点击选择开始日期'}}</view>
+      </picker>
+    </view>
+    <view class="field">
+      <view class="label">排班结束日期</view>
+      <picker mode="date" value="{{scheduleEnd}}" bindchange="onScheduleEndChange">
+        <view class="picker">{{scheduleEnd || '点击选择结束日期'}}</view>
+      </picker>
+    </view>
+    <view class="ad-tip">确认后成员不能再选班，如需重开新一轮请联系网页端管理员重置。</view>
+    <button class="btn btn-main ad-btn" loading="{{saving}}" bindtap="confirmSchedule">确认排班生效</button>
+  </view>
+  <nav-bar />
+</view>

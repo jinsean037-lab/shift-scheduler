@@ -337,7 +337,7 @@ Page({
 
   // ========== v8.3 工时申报：已独立成页，这里只做跳转 ==========
   goOvertime() {
-    wx.switchTab({ url: '/pages/overtime/overtime' })
+    wx.reLaunch({ url: '/pages/overtime/overtime' })
   },
 
   // v7.9：签到 / 签退成功的小猪庆祝动画

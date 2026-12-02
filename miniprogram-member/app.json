@@ -3,44 +3,22 @@
     "pages/login/login",
     "pages/index/index",
     "pages/shifts/shifts",
+    "pages/select/select",
     "pages/overtime/overtime",
     "pages/exchange/exchange",
     "pages/profile/profile",
-    "pages/subscribe/subscribe"
+    "pages/subscribe/subscribe",
+    "pages/admin/stats/stats",
+    "pages/admin/holiday/holiday",
+    "pages/admin/claim/claim",
+    "pages/admin/schedule/schedule",
+    "pages/admin/review/review"
   ],
   "window": {
     "navigationBarTitleText": "学工办助理排班",
     "navigationBarBackgroundColor": "#8B1A1A",
     "navigationBarTextStyle": "white",
     "backgroundColor": "#f2f4f7"
-  },
-  "tabBar": {
-    "color": "#6b7280",
-    "selectedColor": "#8B1A1A",
-    "backgroundColor": "#ffffff",
-    "borderStyle": "black",
-    "list": [
-      {
-        "pagePath": "pages/index/index",
-        "text": "打卡"
-      },
-      {
-        "pagePath": "pages/shifts/shifts",
-        "text": "班次"
-      },
-      {
-        "pagePath": "pages/overtime/overtime",
-        "text": "申报"
-      },
-      {
-        "pagePath": "pages/exchange/exchange",
-        "text": "换代班"
-      },
-      {
-        "pagePath": "pages/profile/profile",
-        "text": "我的"
-      }
-    ]
   },
   "permission": {
     "scope.userLocation": {

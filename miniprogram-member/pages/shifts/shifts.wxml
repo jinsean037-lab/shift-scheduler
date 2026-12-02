@@ -68,4 +68,5 @@
     <view wx:else class="empty">{{monthLabel}}暂无排班</view>
     <view class="mine-term" wx:if="{{termCount > monthShifts.length}}">本学期累计 {{termCount}} 个班次</view>
   </view>
+  <nav-bar />
 </view>

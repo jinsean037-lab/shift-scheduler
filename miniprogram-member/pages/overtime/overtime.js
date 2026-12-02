@@ -277,7 +277,7 @@ Page({
 
   // 去「我的」完善个人信息
   goProfile() {
-    wx.switchTab({ url: '/pages/profile/profile' })
+    wx.reLaunch({ url: '/pages/profile/profile' })
   },
 
   // ========== 第一步：单独确认例会参与 ==========

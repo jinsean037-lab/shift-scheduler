@@ -1,4 +1,7 @@
 {
   "navigationBarTitleText": "签到签退",
-  "enablePullDownRefresh": true
+  "enablePullDownRefresh": true,
+  "usingComponents": {
+    "nav-bar": "/components/nav-bar/index"
+  }
 }

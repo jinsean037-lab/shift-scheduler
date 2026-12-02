@@ -1,0 +1,71 @@
+<view class="page ad-page">
+  <view class="card ad-tip">
+    <view class="ad-tip-title">怎么用</view>
+    <view class="ad-tip-desc">「不出勤日期」：当天完全不出勤，不排任何班次；「调休安排」：把周末或某一天按指定星期（如周一）来排班，一个日期只保留一条调休安排。</view>
+  </view>
+
+  <!-- 不出勤日期 -->
+  <view class="card">
+    <view class="card-head">
+      <view class="card-title"><view class="card-bar"></view>不出勤日期</view>
+      <view class="card-meta">{{noShiftDates.length}} 天</view>
+    </view>
+    <view class="ad-list" wx:if="{{noShiftDates.length}}">
+      <view class="ad-item" wx:for="{{noShiftDates}}" wx:key="*this">
+        <view class="ad-item-main">
+          <view class="ad-item-title">{{item}}</view>
+          <view class="ad-item-desc">当天不安排值班</view>
+        </view>
+        <view class="ad-del" data-index="{{index}}" bindtap="removeNoShift">删除</view>
+      </view>
+    </view>
+    <view class="empty" wx:else>还没有设置休假日</view>
+    <view class="field">
+      <view class="label">新增休假日</view>
+      <picker mode="date" value="{{newDate}}" bindchange="onDateChange">
+        <view class="picker">{{newDate || '请选择日期'}}</view>
+      </picker>
+    </view>
+    <button class="btn btn-second ad-add-btn" bindtap="addNoShift">加入休假日</button>
+  </view>
+
+  <!-- 调休安排 -->
+  <view class="card">
+    <view class="card-head">
+      <view class="card-title"><view class="card-bar"></view>调休安排</view>
+      <view class="card-meta">{{overrides.length}} 条</view>
+    </view>
+    <view class="card-desc">指定日期按哪个星期的班表排班，例如 2026-01-04 安排「周一」班</view>
+    <view class="ad-list" wx:if="{{overrides.length}}">
+      <view class="ad-item" wx:for="{{overrides}}" wx:key="date">
+        <view class="ad-item-main">
+          <view class="ad-item-title">{{item.date}}</view>
+          <view class="ad-item-desc">按 {{item.day}} 排班</view>
+        </view>
+        <view class="ad-del" data-index="{{index}}" bindtap="removeOverride">删除</view>
+      </view>
+    </view>
+    <view class="empty" wx:else>还没有设置调休</view>
+    <view class="field">
+      <view class="label">新增调休日</view>
+      <picker mode="date" value="{{newOvdDate}}" bindchange="onOvdDateChange">
+        <view class="picker">{{newOvdDate || '请选择日期'}}</view>
+      </picker>
+    </view>
+    <view class="field">
+      <view class="label">按星期几排班</view>
+      <picker mode="selector" range="{{weekdayOptions}}" value="{{newWeekdayIndex}}" bindchange="onWeekdayChange">
+        <view class="picker">{{weekdayOptions[newWeekdayIndex]}}</view>
+      </picker>
+    </view>
+    <button class="btn btn-second ad-add-btn" bindtap="addOverride">加入调休</button>
+  </view>
+
+  <!-- 保存 -->
+  <view class="card">
+    <view class="ad-save-tip" wx:if="{{dirty}}">有未保存的改动，点下面按钮才会生效</view>
+    <view class="ad-save-tip ok" wx:else>当前设置与服务器一致</view>
+    <button class="btn btn-main" loading="{{saving}}" bindtap="saveAll">保存设置</button>
+  </view>
+  <nav-bar />
+</view>

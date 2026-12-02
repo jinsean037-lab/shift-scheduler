@@ -1,0 +1,87 @@
+/* 管理员端 · 节假日与调休 */
+.ad-page {
+  padding-bottom: 40rpx;
+}
+
+/* ===== 顶部说明 ===== */
+.ad-tip {
+  background: #fff8e1;
+  border-left: 6rpx solid #d97706;
+  border-radius: 16rpx;
+  padding: 22rpx 24rpx;
+  margin-bottom: 24rpx;
+}
+
+.ad-tip-title {
+  font-size: 27rpx;
+  font-weight: 700;
+  color: #b45309;
+}
+
+.ad-tip-desc {
+  font-size: 23rpx;
+  color: #92400e;
+  line-height: 1.6;
+  margin-top: 8rpx;
+}
+
+/* ===== 列表 ===== */
+.ad-list {
+  margin-bottom: 8rpx;
+}
+
+.ad-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+  padding: 20rpx 0;
+  border-bottom: 1rpx solid #edf0f2;
+}
+
+.ad-item:last-child {
+  border-bottom: 0;
+}
+
+.ad-item-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.ad-item-title {
+  font-size: 28rpx;
+  font-weight: 700;
+  color: #111827;
+}
+
+.ad-item-desc {
+  font-size: 22rpx;
+  color: #9ca3af;
+  margin-top: 4rpx;
+}
+
+.ad-del {
+  font-size: 24rpx;
+  color: #b91c1c;
+  background: #fee2e2;
+  border-radius: 999rpx;
+  padding: 8rpx 24rpx;
+  white-space: nowrap;
+}
+
+.ad-add-btn {
+  width: 100%;
+  font-size: 26rpx;
+}
+
+/* ===== 保存区 ===== */
+.ad-save-tip {
+  font-size: 23rpx;
+  color: #d97706;
+  text-align: center;
+  margin-bottom: 16rpx;
+}
+
+.ad-save-tip.ok {
+  color: #15803d;
+}

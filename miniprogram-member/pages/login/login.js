@@ -1,4 +1,5 @@
 const { request, toast } = require('../../utils/api')
+const tabbar = require('../../utils/tabbar')
 
 Page({
   data: {
@@ -8,7 +9,9 @@ Page({
   },
   onLoad() {
     const user = wx.getStorageSync('memberUser')
-    if (user && user.name) wx.switchTab({ url: '/pages/index/index' })
+    if (user && user.name) {
+      wx.reLaunch({ url: tabbar.homeRoute(tabbar.getMode()) })
+    }
   },
   onNameInput(e) {
     this.setData({ name: e.detail.value })
@@ -27,11 +30,24 @@ Page({
         data: { name, password }
       })
       if (!data.ok) return toast(data.msg || '登录失败')
-      const user = { name: data.name || name, role: 'member' }
+      // v8.8：后端会下发 isAdmin 与 adminToken（管理员名单内的成员才有）
+      const isAdmin = !!(data.isAdmin || data.memberAdmin)
+      const user = {
+        name: data.name || name,
+        role: isAdmin ? 'admin' : 'member',
+        isAdmin: isAdmin,
+        adminToken: data.adminToken || '',
+        password: password
+      }
       wx.setStorageSync('memberUser', user)
-      getApp().globalData.user = user
+      if (isAdmin && data.adminToken) wx.setStorageSync('adminToken', data.adminToken)
+      const app = getApp()
+      app.globalData.user = user
+      app.globalData.isAdmin = isAdmin
+      // 默认进入助理端（管理员可在「我的」页切换）
+      tabbar.setMode('assistant')
       this.bindWechat(user.name)
-      wx.switchTab({ url: '/pages/index/index' })
+      wx.reLaunch({ url: '/pages/index/index' })
     } catch (e) {
       toast(e.message || '网络错误')
     } finally {

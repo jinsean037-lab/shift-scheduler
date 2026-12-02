@@ -1,0 +1,87 @@
+<view class="page ad-page">
+  <!-- 申报周期 -->
+  <view class="card">
+    <view class="card-head">
+      <view class="card-title"><view class="card-bar"></view>申报周期</view>
+      <view class="ad-badge {{isOpen ? 'on' : 'off'}}">{{isOpen ? '申报进行中' : '未开放'}}</view>
+    </view>
+    <view class="card-desc">当前申报周期：{{cycleText}}</view>
+    <view class="field">
+      <view class="label">申报年月</view>
+      <view class="ad-picker-row">
+        <picker class="picker ad-picker" mode="selector" range="{{yearOptions}}" value="{{yearIndex}}" bindchange="onYearChange">
+          <view>{{yearOptions[yearIndex]}} 年</view>
+        </picker>
+        <picker class="picker ad-picker" mode="selector" range="{{monthOptions}}" value="{{monthIndex}}" bindchange="onMonthChange">
+          <view>{{monthOptions[monthIndex]}}</view>
+        </picker>
+      </view>
+    </view>
+    <view class="ad-warn" wx:if="{{!isOpen}}">开启新的一轮会清空所有成员上一次的申报记录</view>
+    <button class="btn {{isOpen ? 'btn-second' : 'btn-main'}}" loading="{{toggling}}" bindtap="onToggleClaim">
+      {{isOpen ? '关闭申报' : '开启本轮申报'}}
+    </button>
+  </view>
+
+  <!-- 例会设置 -->
+  <view class="card">
+    <view class="card-head">
+      <view class="card-title"><view class="card-bar"></view>例会设置</view>
+      <view class="card-meta">{{claimYear}} 年 {{claimMonth}} 月 · {{weeks.length}} 次</view>
+    </view>
+    <view class="card-desc">例会工时按管理员设定的时长计入成员总工时，保存后整体替换本月的例会安排</view>
+    <view class="ad-list" wx:if="{{weeks.length}}">
+      <view class="ad-item" wx:for="{{weeks}}" wx:key="week">
+        <view class="ad-item-main">
+          <view class="ad-item-title">第 {{item.week}} 周例会</view>
+          <view class="ad-item-desc">{{item.date}} · 计入 {{item.hours}} 小时</view>
+        </view>
+        <view class="ad-del" data-index="{{index}}" bindtap="removeWeek">删除</view>
+      </view>
+    </view>
+    <view class="empty" wx:else>本月还没有设置例会</view>
+
+    <view class="ad-form">
+      <view class="field">
+        <view class="label">周次</view>
+        <input class="input" type="number" value="{{newWeek}}" bindinput="onNewWeekInput" placeholder="如：1" placeholder-class="input-placeholder" />
+      </view>
+      <view class="field">
+        <view class="label">例会日期</view>
+        <picker mode="date" value="{{newDate}}" bindchange="onNewDateChange">
+          <view class="picker">{{newDate || '请选择日期'}}</view>
+        </picker>
+      </view>
+      <view class="field">
+        <view class="label">时长（小时）</view>
+        <input class="input" type="digit" value="{{newHours}}" bindinput="onNewHoursInput" placeholder="如：1.5" placeholder-class="input-placeholder" />
+      </view>
+      <button class="btn btn-second ad-add-btn" bindtap="addWeek">新增一条例会</button>
+      <button class="btn btn-main" loading="{{savingMeetings}}" bindtap="saveMeetings">保存例会</button>
+    </view>
+  </view>
+
+  <!-- 申报进度 -->
+  <view class="card">
+    <view class="card-head">
+      <view class="card-title"><view class="card-bar"></view>申报进度</view>
+      <view class="card-meta">{{subs.length}} 人</view>
+    </view>
+    <view class="card-desc">谁已经提交了本轮工时申报，工时与报酬按打卡和例会实时计算</view>
+    <view class="ad-list" wx:if="{{subs.length}}">
+      <view class="ad-item" wx:for="{{subs}}" wx:key="name">
+        <view class="ad-item-main">
+          <view class="ad-item-title">{{item.name}}</view>
+          <view class="ad-item-desc" wx:if="{{item.submitted}}">提交于 {{item.submittedAt}} · 参会 {{item.meetingCount}} 次</view>
+          <view class="ad-item-desc" wx:else>尚未提交</view>
+        </view>
+        <view class="ad-sub-right">
+          <view class="ad-sub-hours">{{item.totalHours}}h · {{item.totalPay}} 元</view>
+          <text class="ad-tag {{item.submitted ? 'ok' : 'bad'}}">{{item.submitted ? '已提交' : '未提交'}}</text>
+        </view>
+      </view>
+    </view>
+    <view class="empty" wx:else>暂无成员申报数据</view>
+  </view>
+  <nav-bar />
+</view>

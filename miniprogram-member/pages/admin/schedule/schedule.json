@@ -1,0 +1,7 @@
+{
+  "navigationBarTitleText": "排班设置",
+  "enablePullDownRefresh": true,
+  "usingComponents": {
+    "nav-bar": "/components/nav-bar/index"
+  }
+}

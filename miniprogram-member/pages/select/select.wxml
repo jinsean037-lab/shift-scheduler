@@ -1,0 +1,93 @@
+<view class="page sl-page">
+  <!-- 顶部说明 -->
+  <view class="sl-banner {{selectOpen ? 'open' : 'closed'}}">
+    <view class="sl-banner-title">{{selectOpen ? '选班进行中' : '暂未开放选班'}}</view>
+    <view class="sl-banner-desc" wx:if="{{selectOpen}}">
+      点选时段后，需在底部点「确认选班」才会生效；每个时段限 {{maxPerSlot}} 人
+    </view>
+    <view class="sl-banner-desc" wx:else>{{reason || '等待管理员开启选班'}}</view>
+    <view class="sl-banner-desc" wx:if="{{selectOpen && startTimeText}}">选班开始时间：{{startTimeText}}</view>
+  </view>
+
+  <view class="sl-summary">
+    <view class="sl-sum-item">
+      <view class="sl-sum-val">{{myCount}}</view>
+      <view class="sl-sum-label">我已选</view>
+    </view>
+    <view class="sl-sum-sep"></view>
+    <view class="sl-sum-item">
+      <view class="sl-sum-val">{{myWaitlistCount}}</view>
+      <view class="sl-sum-label">候补中</view>
+    </view>
+    <view class="sl-sum-sep"></view>
+    <view class="sl-sum-item">
+      <view class="sl-sum-val">{{maxPerSlot}}</view>
+      <view class="sl-sum-label">每时段名额</view>
+    </view>
+  </view>
+
+  <!-- 每日时段 -->
+  <view class="card sl-day-card" wx:for="{{days}}" wx:key="day">
+    <view class="card-head">
+      <view class="card-title"><view class="card-bar"></view>{{item.day}}</view>
+      <view class="card-meta" wx:if="{{item.slots.length}}">{{item.slots.length}} 个时段</view>
+    </view>
+    <view class="sl-grid">
+      <view
+        class="sl-cell st-{{slot.state}} {{pickedKey === slot.key ? 'picked' : ''}}"
+        wx:for="{{item.slots}}"
+        wx:for-item="slot"
+        wx:key="key"
+        data-key="{{slot.key}}"
+        data-day="{{item.day}}"
+        data-slot="{{slot.slotId}}"
+        data-label="{{slot.label}}"
+        data-state="{{slot.state}}"
+        bindtap="onPick"
+      >
+        <view class="sl-cell-label">{{slot.label}}</view>
+        <view class="sl-cell-meta">{{slot.count}}/{{slot.max}} 人</view>
+        <view class="sl-cell-state">
+          <text wx:if="{{slot.state === 'free'}}">可选</text>
+          <text wx:elif="{{slot.state === 'mine'}}">已选</text>
+          <text wx:elif="{{slot.state === 'waitlisted'}}">候补中</text>
+          <text wx:else>已满 · 可候补</text>
+        </view>
+        <view class="sl-check" wx:if="{{slot.state === 'mine'}}">✓</view>
+        <view class="sl-check" wx:elif="{{slot.state === 'waitlisted'}}">…</view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 我的候补 -->
+  <view class="card" wx:if="{{waitlistRows.length}}">
+    <view class="card-head">
+      <view class="card-title"><view class="card-bar"></view>我的候补</view>
+      <view class="card-meta">{{waitlistRows.length}} 条</view>
+    </view>
+    <view class="card-desc">候补按申请先后排序，有人退出时自动补入</view>
+    <view class="sl-wl-item" wx:for="{{waitlistRows}}" wx:key="key">
+      <view class="sl-wl-main">
+        <view class="sl-wl-title">{{item.day}} · {{item.label}}</view>
+        <view class="sl-wl-time" wx:if="{{item.time}}">申请于 {{item.time}}</view>
+      </view>
+      <view class="sl-wl-btn" data-key="{{item.key}}" data-day="{{item.day}}" data-slot="{{item.slotId}}" bindtap="cancelWaitlist">退出</view>
+    </view>
+  </view>
+
+  <view class="empty" wx:if="{{!loading && !days.length}}">暂无排班时段</view>
+
+  <!-- 底部确认条（两阶段确认：先点选，再确认） -->
+  <view class="sl-footer" wx:if="{{pickedKey}}">
+    <view class="sl-footer-info">
+      <view class="sl-footer-title">已选：{{pickedDay}} {{pickedLabel}}</view>
+      <view class="sl-footer-desc">点下方「确认选班」后才会提交</view>
+    </view>
+    <view class="sl-footer-btns">
+      <view class="sl-btn ghost" bindtap="clearPick">取消</view>
+      <view class="sl-btn main" bindtap="confirmPick">确认选班</view>
+    </view>
+  </view>
+  <view class="sl-placeholder" wx:if="{{pickedKey}}"></view>
+  <nav-bar />
+</view>

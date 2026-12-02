@@ -1,4 +1,7 @@
 {
   "navigationBarTitleText": "我的班次",
-  "enablePullDownRefresh": true
+  "enablePullDownRefresh": true,
+  "usingComponents": {
+    "nav-bar": "/components/nav-bar/index"
+  }
 }
