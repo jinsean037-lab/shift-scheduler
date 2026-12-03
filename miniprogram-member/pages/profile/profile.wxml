@@ -3,7 +3,7 @@
     <view class="hero-dot hero-dot-1"></view>
     <view class="hero-dot hero-dot-2"></view>
     <view class="hero-main">
-      <view class="hero-name">{{userName}}</view>
+      <view class="hero-name" bindlongpress="toggleDiag">{{userName}}</view>
       <view class="hero-date">{{modeLabel}}</view>
     </view>
     <view class="hero-actions">
@@ -58,8 +58,8 @@
     <view class="arrow">›</view>
   </view>
 
-  <!-- v8.10.1 诊断信息：报问题时截这一块即可定位 -->
-  <view class="card diag-card">
+  <!-- v8.10.1 诊断信息：默认隐藏。长按顶部姓名或管理员端可见，排查问题时截这一块即可 -->
+  <view class="card diag-card" wx:if="{{diagVisible}}">
     <view class="card-head">
       <view class="card-title"><view class="card-bar"></view>诊断信息</view>
       <view class="diag-clear" bindtap="clearLog">清空</view>

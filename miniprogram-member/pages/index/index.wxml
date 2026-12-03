@@ -44,9 +44,10 @@
     </view>
     <view class="extra-actions">
       <button class="btn btn-ghost" bindtap="openSuppForm">补签退</button>
-      <button class="btn btn-ghost" bindtap="goOvertime">工时申报</button>
+      <button class="btn btn-ghost" bindtap="openOtForm">工作补报</button>
     </view>
     <view class="extra-tip">忘记签退？用「补签退」补上实际离开的时间，提交后由管理员审核</view>
+    <view class="extra-link" bindtap="goOvertime">查看本月工时申报 ›</view>
   </view>
 
   <!-- 班次评价 -->
@@ -141,6 +142,31 @@
     </view>
   </view>
 
-  <!-- 工作补报：已独立成「工时申报」页（pages/overtime），这里只保留入口 -->
+  <!-- 工作补报（v8.10.4 恢复） -->
+  <view class="modal-mask" wx:if="{{otVisible}}" bindtap="closeOtForm">
+    <view class="modal-box" catchtap="noop">
+      <view class="modal-title">工作补报</view>
+      <view class="modal-tip">上报老师额外安排的不在值班表里的工作时间，提交后由管理员审核。</view>
+      <view class="field">
+        <view class="label">日期</view>
+        <picker mode="date" value="{{otDate}}" bindchange="onOtDateChange">
+          <view class="picker">{{otDate}}</view>
+        </picker>
+      </view>
+      <view class="field">
+        <view class="label">时长（小时）</view>
+        <input class="input" type="digit" value="{{otHours}}" bindinput="onOtHoursInput" placeholder="如：2" placeholder-class="input-placeholder" />
+      </view>
+      <view class="field">
+        <view class="label">工作内容</view>
+        <textarea class="textarea" value="{{otContent}}" bindinput="onOtContentInput" placeholder="简要描述工作内容..." placeholder-class="textarea-placeholder"></textarea>
+      </view>
+      <view class="modal-actions">
+        <button class="btn btn-second" bindtap="closeOtForm">取消</button>
+        <button class="btn btn-main" loading="{{submittingOt}}" bindtap="submitOt">提交申请</button>
+      </view>
+    </view>
+  </view>
+
   <nav-bar />
 </view>

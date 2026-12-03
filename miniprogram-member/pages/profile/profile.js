@@ -17,19 +17,37 @@ Page({
       phone: ''
     },
     saving: false,
-    // v8.10.1：诊断信息
+    // v8.10.1：诊断信息（默认隐藏，见 toggleDiag）
     version: version.VERSION,
     build: version.BUILD_TIME,
     git: version.GIT,
+    diagVisible: false,
     diagLog: []
   },
   onShow() {
     this.loadProfile()
     this.loadDiag()
   },
-  // v8.10.1：加载最近请求日志（排查问题时截这张卡就行）
+  // v8.10.3：诊断面板默认对所有人隐藏。
+  // 打开方式（二选一）：
+  //   ① 长按顶部自己的姓名 1.5 秒
+  //   ② 管理员切换到管理员端后自动可见
+  // 这样普通成员不会看到接口路径、错误详情这类内部信息。
+  toggleDiag() {
+    const next = !this.data.diagVisible
+    wx.setStorageSync('showDiag', next)
+    this.setData({ diagVisible: next })
+    toast(next ? '已打开诊断面板' : '已关闭诊断面板')
+  },
+  // v8.10.1：加载最近请求日志（排查问题时截这块就行）
   loadDiag() {
-    this.setData({ diagLog: getDiagLog() })
+    let visible = false
+    try {
+      if (wx.getStorageSync('showDiag') === true) visible = true
+    } catch (e) {}
+    // 管理员端自动可见
+    if (!visible && tabbar.getMode() === 'admin') visible = true
+    this.setData({ diagVisible: visible, diagLog: visible ? getDiagLog() : [] })
   },
   clearLog() {
     clearDiagLog()

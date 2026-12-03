@@ -1,4 +1,4 @@
-const { request, requireUser, toast, slotLabel, getLocation, rateShift, deleteShiftRating, suppCheckout } = require('../../utils/api')
+const { request, requireUser, toast, slotLabel, getLocation, rateShift, deleteShiftRating, suppCheckout, reportOvertime } = require('../../utils/api')
 
 function currentUserName() {
   const u = requireUser()
@@ -74,7 +74,19 @@ Page({
     suppDate: '',
     suppTime: '17:30',
     suppReason: '',
-    submittingSupp: false
+    submittingSupp: false,
+    // v7.6 工作补报（v8.10.4 恢复）
+    // 背景：v8.4 重做「工时申报」页时，打卡页的「工作补报」按钮被换成了
+    //       跳转到申报页的入口，文案也变成了「工时申报」——
+    //       但「工作补报」和「工时申报」是两件事：
+    //         工作补报 = 老师额外安排的额外工作时间，单次申请，走管理员审核
+    //         工时申报 = 月度工时汇总申报，走 worktime-claim 流程
+    //       所以这里恢复原来的补报弹窗；月度申报从底部导航「申报」进。
+    otVisible: false,
+    otDate: '',
+    otHours: '',
+    otContent: '',
+    submittingOt: false
   },
   onShow() {
     const user = requireUser()
@@ -332,6 +344,54 @@ Page({
       toast(e.message || '提交失败')
     } finally {
       this.setData({ submittingSupp: false })
+    }
+  },
+
+  // ========== v7.6 工作补报（v8.10.4 恢复） ==========
+  openOtForm() {
+    this.setData({ otVisible: true, otDate: todayStr(), otHours: '', otContent: '' })
+  },
+  closeOtForm() {
+    this.setData({ otVisible: false })
+  },
+  onOtDateChange(e) {
+    this.setData({ otDate: e.detail.value })
+  },
+  onOtHoursInput(e) {
+    this.setData({ otHours: e.detail.value })
+  },
+  onOtContentInput(e) {
+    this.setData({ otContent: e.detail.value })
+  },
+  async submitOt() {
+    const user = requireUser()
+    if (!user) return
+    const { otDate, otHours, otContent } = this.data
+    if (!otDate) return toast('请选择日期')
+    const h = parseFloat(otHours)
+    if (!h || h <= 0) return toast('请填写有效的工作时长')
+    if (h > 24) return toast('工作时长不能超过 24 小时')
+    if (!otContent || !otContent.trim()) return toast('请填写工作内容')
+    this.setData({ submittingOt: true })
+    try {
+      const data = await reportOvertime({
+        name: user.name,
+        date: otDate,
+        hours: h,
+        content: otContent.trim()
+      })
+      if (data && data.ok) {
+        this.setData({ otVisible: false })
+        toast(data.msg || '补报申请已提交，等待管理员审核', 'success')
+        // 补报会计入本月工时，顺手刷新一下统计
+        this.loadMonthlyStats()
+      } else {
+        toast((data && data.msg) || '提交失败')
+      }
+    } catch (e) {
+      toast(e.message || '提交失败')
+    } finally {
+      this.setData({ submittingOt: false })
     }
   },
 

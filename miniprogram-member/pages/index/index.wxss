@@ -306,6 +306,14 @@
   line-height: 1.6;
 }
 
+/* v8.10.4：工时申报记录的次要入口（主按钮已恢复为「工作补报」） */
+.extra-link {
+  margin-top: 12rpx;
+  font-size: 24rpx;
+  color: #b91c1c;
+  font-weight: 500;
+}
+
 /* ========== 弹层 ========== */
 .modal-mask {
   position: fixed;
