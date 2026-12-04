@@ -34,7 +34,7 @@
         <view class="card-title"><view class="card-bar"></view>工作补报</view>
         <view class="card-meta">{{overtimes.length}} 条</view>
       </view>
-      <view class="card-desc">老师额外安排的工作时间申请；标有「系统自动」的由签退超时自动生成。</view>
+      <view class="card-desc">老师额外安排的工作时间申请；标有「系统自动」的由签退超时自动生成。只显示待审核的，已处理记录请到网页端查看或撤回。</view>
 
       <view class="ad-item" wx:for="{{overtimes}}" wx:key="id">
         <view class="ad-item-head">
@@ -49,16 +49,13 @@
         <view class="ad-item-content" wx:if="{{item.content}}">{{item.content}}</view>
         <view class="ad-item-time" wx:if="{{item.createdAt}}">提交于 {{item.createdAt}}</view>
 
-        <view class="ad-actions" wx:if="{{item.status === 'pending'}}">
+        <view class="ad-actions">
           <button class="btn btn-ghost ad-act" data-id="{{item.id}}" data-action="reject" bindtap="reviewOvertime">拒绝</button>
           <button class="btn btn-main ad-act" data-id="{{item.id}}" data-action="approve" bindtap="reviewOvertime">通过</button>
         </view>
-        <view class="ad-actions" wx:else>
-          <button class="btn btn-ghost ad-act" data-id="{{item.id}}" bindtap="reopenOvertime">撤回重审</button>
-        </view>
       </view>
 
-      <view class="empty" wx:if="{{!overtimes.length}}">暂无补报记录</view>
+      <view class="empty" wx:if="{{!overtimes.length}}">暂无待审核的补报</view>
     </view>
   </block>
 
@@ -69,7 +66,7 @@
         <view class="card-title"><view class="card-bar"></view>补签退</view>
         <view class="card-meta">{{suppCheckouts.length}} 条</view>
       </view>
-      <view class="card-desc">忘记签退时补录实际离开时间；通过后系统会补一条该日期的签退记录。</view>
+      <view class="card-desc">忘记签退时补录实际离开时间；通过后系统会补一条该日期的签退记录。只显示待审核的，已处理记录请到网页端查看。</view>
 
       <view class="ad-item" wx:for="{{suppCheckouts}}" wx:key="id">
         <view class="ad-item-head">
@@ -84,17 +81,16 @@
         <view class="ad-item-content" wx:if="{{item.comment}}">审核备注：{{item.comment}}</view>
         <view class="ad-item-time" wx:if="{{item.createdAt}}">提交于 {{item.createdAt}}</view>
 
-        <view class="ad-actions" wx:if="{{item.status === 'pending'}}">
+        <view class="ad-actions">
           <input class="input ad-comment" data-id="{{item.id}}" value="{{item.commentDraft}}" bindinput="onSuppCommentInput" placeholder="审核备注（选填）" placeholder-class="input-placeholder" />
           <view class="ad-act-row">
             <button class="btn btn-ghost ad-act" data-id="{{item.id}}" data-action="reject" bindtap="reviewSuppCheckout">拒绝</button>
             <button class="btn btn-main ad-act" data-id="{{item.id}}" data-action="approve" bindtap="reviewSuppCheckout">通过</button>
           </view>
         </view>
-        <view class="ad-hint" wx:else>已处理，如需重审请在网页端操作</view>
       </view>
 
-      <view class="empty" wx:if="{{!suppCheckouts.length}}">暂无补签退申请</view>
+      <view class="empty" wx:if="{{!suppCheckouts.length}}">暂无待审核的补签退</view>
     </view>
   </block>
   <nav-bar />

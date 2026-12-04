@@ -86,7 +86,14 @@ Page({
     otDate: '',
     otHours: '',
     otContent: '',
-    submittingOt: false
+    submittingOt: false,
+    // v8.10.6 签到 / 签退后弹窗询问是否开启对应的微信提醒
+    remindVisible: false,
+    remindKey: '',               // 当前询问的提醒项：missedCheckout 签退提醒 / missedCheckin 签到提醒
+    remindTitle: '',
+    remindDesc: '',
+    remindLoading: false,
+    subSettings: {}              // 当前的微信提醒设置（missedCheckin / missedCheckout 等）
   },
   onShow() {
     const user = requireUser()
@@ -98,6 +105,7 @@ Page({
     this.loadToday()
     this.loadMonthlyStats()
     this.loadRating()
+    this.loadSubSettings()
   },
   onPullDownRefresh() {
     this.loadToday().finally(() => wx.stopPullDownRefresh())
@@ -400,7 +408,157 @@ Page({
     wx.reLaunch({ url: '/pages/overtime/overtime' })
   },
 
-  // v7.9：签到 / 签退成功的小猪庆祝动画
+  // ========== v8.10.6 签到 / 签退后询问开启微信提醒 ==========
+  // 背景：微信「一次性订阅消息」额度用一次少一次，需要在打卡时顺手重新授权。
+  //       用户签到后 → 问要不要开「签退提醒」；签退后 → 问要不要开「签到提醒」。
+  // 注意：wx.requestSubscribeMessage 必须写在用户点击事件的同步回调里，
+  //      一旦中间有 await / setTimeout 就会丢失手势上下文，所以这里用页面内自绘弹层
+  //      （不用 wx.showModal），且 requestSubscribeMessage 直接在 bindtap 里调用。
+  REMIND_META: {
+    missedCheckout: {
+      title: '开启签退提醒？',
+      desc: '下班时用微信提醒你签退，不用担心忘记打卡。'
+    },
+    missedCheckin: {
+      title: '开启签到提醒？',
+      desc: '上班时段开始前用微信提醒你签到，别漏打卡。'
+    }
+  },
+  // 打卡成功后询问（延迟一点，等庆祝动画放完再弹，避免两层遮罩打架）
+  scheduleRemind(key) {
+    if (this._remindTimer) clearTimeout(this._remindTimer)
+    this._remindTimer = setTimeout(() => {
+      this._remindTimer = null
+      this.askRemind(key)
+    }, 2800)
+  },
+  onUnload() {
+    if (this._remindTimer) { clearTimeout(this._remindTimer); this._remindTimer = null }
+    if (this._celebrateTimer) clearTimeout(this._celebrateTimer)
+  },
+  // 读取当前提醒设置（用于判断是否已开启过）
+  async loadSubSettings() {
+    const user = requireUser()
+    if (!user) return
+    try {
+      const data = await request('/member/wechat-subscription?name=' + encodeURIComponent(user.name))
+      const s = (data && data.settings) || {}
+      this.setData({ subSettings: s })
+    } catch (e) {
+      console.error('loadSubSettings', e)
+    }
+  },
+  // 打卡成功后询问
+  // 说明：微信一次性订阅额度是「一次授权换一条消息」，用完就要再授权。
+  //      所以这里不按「已开启」跳过 —— 每次打卡都问一次，用户点同意就补一条额度。
+  //      只有当天明确点过「暂不开启」才不再打扰。
+  askRemind(key) {
+    const meta = this.REMIND_META[key]
+    if (!meta) return
+    const declinedKey = 'remindDeclined_' + key
+    try {
+      if (wx.getStorageSync(declinedKey) === todayStr()) return
+    } catch (e) { /* ignore */ }
+    this.setData({
+      remindVisible: true,
+      remindKey: key,
+      remindTitle: meta.title,
+      remindDesc: meta.desc
+    })
+  },
+  closeRemind() {
+    if (this.data.remindLoading) return
+    this.setData({ remindVisible: false, remindKey: '' })
+  },
+  // 「暂不开启」
+  onRemindSkip() {
+    const key = this.data.remindKey
+    if (key) {
+      try { wx.setStorageSync('remindDeclined_' + key, todayStr()) } catch (e) { /* ignore */ }
+    }
+    this.setData({ remindVisible: false, remindKey: '' })
+    toast('可在「我的 → 消息提醒」里随时开启')
+  },
+  // 「开启提醒」—— 必须同步调用 wx.requestSubscribeMessage
+  onRemindEnable() {
+    if (this.data.remindLoading) return
+    const key = this.data.remindKey
+    const meta = this.REMIND_META[key]
+    if (!key || !meta) return
+    const app = (function () { try { return getApp() || null } catch (e) { return null } })()
+    const allIds = (app && app.globalData && app.globalData.subscribeTemplateIds) || {}
+    const templateId = allIds[key]
+    if (!templateId) {
+      this.setData({ remindVisible: false, remindKey: '' })
+      toast('模板 ID 尚未配置')
+      return
+    }
+    // 关键：wx.requestSubscribeMessage 必须在用户手势的同步回调里调用，
+    //      前面不能有 await / Promise / setTimeout，否则微信会报
+    //      「requestSubscribeMessage:fail can only be invoked by user tap action」。
+    //      setData 是同步的（只更新数据，不 await），不影响手势上下文。
+    this.setData({ remindLoading: true })
+    wx.requestSubscribeMessage({
+      tmplIds: [templateId],
+      success: (res) => {
+        this.setData({ remindVisible: false, remindKey: '', remindLoading: false })
+        const r = res[templateId]
+        if (r === 'accept') {
+          this.saveSubSetting(key, true, res)
+          toast('提醒已开启，到点会微信通知你', 'success')
+        } else if (r === 'ban') {
+          // 被「禁止」= 用户在微信里关了这类消息，关掉服务端开关
+          this.saveSubSetting(key, false, res)
+          toast('订阅已被关闭，请到「设置 → 订阅消息」里恢复')
+        } else if (r === 'reject') {
+          // 只是这一次没点同意，不改服务端开关，避免提醒被永久关掉
+          this.saveSubSetting(key, null, res)
+          toast('未同意本次订阅，这次不会推送提醒')
+        } else {
+          this.saveSubSetting(key, null, res)
+          toast('未完成授权，提醒未开启')
+        }
+      },
+      fail: (err) => {
+        this.setData({ remindVisible: false, remindKey: '', remindLoading: false })
+        const msg = (err && err.errMsg) || ''
+        if (msg.indexOf('refuse') >= 0) {
+          toast('订阅授权额度已用尽，需重新授权')
+        } else if (msg.indexOf('ban') >= 0) {
+          toast('订阅已被关闭，请到「设置 → 订阅消息」里恢复')
+        } else {
+          toast('授权未完成：' + (msg || '请稍后重试'))
+        }
+      }
+    })
+  },
+  // 保存提醒开关到服务器（后端 normalize 会覆盖式写入，所以先取回现有设置再合并）
+  // on 传 null 表示不改这个开关，只更新 subscribeResult
+  async saveSubSetting(key, on, subscribeResult) {
+    const user = requireUser()
+    if (!user) return
+    try {
+      const cur = await request('/member/wechat-subscription?name=' + encodeURIComponent(user.name))
+      const base = (cur && cur.settings) || {}
+      const merged = Object.assign({}, base)
+      if (on !== null && on !== undefined) merged[key] = on
+      merged.subscribeResult = Object.assign({}, base.subscribeResult || {}, subscribeResult || {})
+      await request('/member/wechat-subscription', {
+        method: 'PUT',
+        data: { name: user.name, settings: merged }
+      })
+      if (on !== null && on !== undefined) {
+        const next = Object.assign({}, this.data.subSettings || {})
+        next[key] = on
+        this.setData({ subSettings: next })
+      }
+    } catch (e) {
+      console.error('saveSubSetting', e)
+      toast('提醒设置保存失败：' + ((e && e.message) || '请稍后重试'))
+    }
+  },
+
+  // ========== v7.9 签到 / 签退成功的小猪庆祝动画 ==========
   showCelebrate(type) {
     const cfg = type === 'checkout'
       ? { img: '/assets/pig/cheer-thanks.png', title: '辛苦啦！', sub: '今天也辛苦啦，记得好好休息' }
@@ -436,7 +594,11 @@ Page({
         data: { name: user.name, lat: loc.latitude, lng: loc.longitude }
       })
       toast(data.msg || (data.ok ? '签到成功' : '签到失败'), data.ok ? 'success' : 'none')
-      if (data.ok) this.showCelebrate('checkin')
+      if (data.ok) {
+        this.showCelebrate('checkin')
+        // 签到后询问是否开启「签退提醒」（等庆祝动画过去再弹）
+        this.scheduleRemind('missedCheckout')
+      }
       this.loadToday()
     } catch (e) {
       toast(e.message || '签到失败')
@@ -463,7 +625,11 @@ Page({
       } else {
         toast(data.msg || (data.ok ? '签退成功' : '签退失败'), data.ok ? 'success' : 'none')
       }
-      if (data.ok) this.showCelebrate('checkout')
+      if (data.ok) {
+        this.showCelebrate('checkout')
+        // 签退后询问是否开启「签到提醒」
+        this.scheduleRemind('missedCheckin')
+      }
       this.loadToday()
     } catch (e) {
       toast(e.message || '签退失败')

@@ -360,6 +360,71 @@
   margin-top: 8rpx;
 }
 
+/* ========== v8.10.6 打卡后询问开启提醒 ========== */
+.remind-mask {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  background: rgba(15, 23, 42, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+  padding: 60rpx;
+  box-sizing: border-box;
+}
+
+.remind-box {
+  width: 100%;
+  background: #fff;
+  border-radius: 28rpx;
+  padding: 40rpx 36rpx 32rpx;
+  box-sizing: border-box;
+  box-shadow: 0 24rpx 60rpx rgba(15, 23, 42, 0.22);
+  text-align: center;
+}
+
+.remind-icon {
+  font-size: 64rpx;
+  line-height: 1;
+  margin-bottom: 20rpx;
+}
+
+.remind-title {
+  font-size: 34rpx;
+  font-weight: 700;
+  color: #7f1d1d;
+  margin-bottom: 14rpx;
+}
+
+.remind-desc {
+  font-size: 26rpx;
+  color: #4b5563;
+  line-height: 1.7;
+  margin-bottom: 16rpx;
+}
+
+.remind-note {
+  font-size: 22rpx;
+  color: #9ca3af;
+  line-height: 1.6;
+  margin-bottom: 30rpx;
+}
+
+.remind-actions {
+  display: flex;
+  gap: 20rpx;
+}
+
+.remind-btn {
+  flex: 1;
+  margin: 0;
+  font-size: 27rpx;
+  font-weight: 600;
+}
+
 /* ========== 签到 / 签退成功庆祝 ========== */
 .celebrate {
   position: fixed;

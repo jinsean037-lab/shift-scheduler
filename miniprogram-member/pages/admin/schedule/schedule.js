@@ -75,6 +75,8 @@ Page({
     assignSlotText: '暂无时段',
     // 历史排班（已归档的周期，v8.10.5）
     historyPeriods: [],
+    // v8.10.6：开启新一轮排班的确认层
+    newRoundVisible: false,
     // 候补名单
     waitlist: []
   },
@@ -480,34 +482,37 @@ Page({
     })
   },
 
+  // v8.10.6：确认层需要阻止冒泡
+  noop() {},
+
   // ========== 开启新一轮排班（v8.10.5） ==========
   // 对应网页端的「开始新一轮排班」：把当前排班归档到历史，然后清空草稿，
   // 成员即可重新选班。之前小程序端没有这个入口，只能上网页端操作。
+  //
+  // v8.10.6：原来用 wx.showModal 做二次确认，但真机上点了按钮没反应，
+  //   改成页面内自绘确认层 —— 点一下立刻能看到弹层，反馈明确。
   startNewRound() {
+    this.setData({ newRoundVisible: true })
+  },
+  cancelNewRound() {
+    this.setData({ newRoundVisible: false })
+  },
+  confirmNewRound() {
     const self = this
-    wx.showModal({
-      title: '开启新一轮排班',
-      content: '将当前排班归档到历史，并清空选班草稿与候补。成员之后可以重新选班。确定继续吗？',
-      confirmText: '开启新一轮',
-      cancelText: '取消',
-      success: function (res) {
-        if (!res.confirm) return
-        self.setData({ saving: true })
-        adminRequest('/admin/schedule-archive', {
-          method: 'POST',
-          data: {}
-        }).then(function (r) {
-          if (r && r.ok) {
-            toast('已开启新一轮排班，成员可以重新选班了', 'success')
-            return self.loadAll()
-          }
-          toast((r && r.msg) || '操作失败')
-        }).catch(function (e) {
-          toast((e && e.message) || '操作失败')
-        }).then(function () {
-          self.setData({ saving: false })
-        })
+    this.setData({ newRoundVisible: false, saving: true })
+    adminRequest('/admin/schedule-archive', {
+      method: 'POST',
+      data: {}
+    }).then(function (r) {
+      if (r && r.ok) {
+        toast('已开启新一轮排班，成员可以重新选班了', 'success')
+        return self.loadAll()
       }
+      toast((r && r.msg) || '操作失败')
+    }).catch(function (e) {
+      toast((e && e.message) || '操作失败')
+    }).then(function () {
+      self.setData({ saving: false })
     })
   }
 })

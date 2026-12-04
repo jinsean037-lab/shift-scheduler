@@ -61,8 +61,15 @@ Page({
     ]).then(function (res) {
       const otRes = res[0] || {}
       const suppRes = res[1] || {}
-      const rawOt = otRes.list || []
-      const rawSupp = suppRes.list || []
+      // v8.10.6：只显示「待审核」的
+      // 已处理的（通过 / 未通过 / 已撤回）请到网页端查看或操作撤回，
+      // 小程序端只承担「处理待办」这一件事，列表清爽很多。
+      const rawOt = (otRes.list || []).filter(function (o) {
+        return (o.status || 'pending') === 'pending'
+      })
+      const rawSupp = (suppRes.list || []).filter(function (c) {
+        return (c.status || 'pending') === 'pending'
+      })
 
       const overtimes = rawOt.map(function (o) {
         const status = o.status || 'pending'

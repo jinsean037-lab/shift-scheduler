@@ -168,5 +168,19 @@
     </view>
   </view>
 
+  <!-- v8.10.6 签到 / 签退后询问开启微信提醒（自绘弹层：wx.showModal 会丢手势上下文） -->
+  <view class="remind-mask" wx:if="{{remindVisible}}" bindtap="onRemindSkip">
+    <view class="remind-box" catchtap="noop">
+      <view class="remind-icon">🔔</view>
+      <view class="remind-title">{{remindTitle}}</view>
+      <view class="remind-desc">{{remindDesc}}</view>
+      <view class="remind-note">微信一次性订阅授权额度有限，开启后到点会推送提醒</view>
+      <view class="remind-actions">
+        <button class="btn btn-second remind-btn" bindtap="onRemindSkip">暂不开启</button>
+        <button class="btn btn-main remind-btn" loading="{{remindLoading}}" bindtap="onRemindEnable">开启提醒</button>
+      </view>
+    </view>
+  </view>
+
   <nav-bar />
 </view>

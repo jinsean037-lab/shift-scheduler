@@ -2,6 +2,29 @@ const { request, requireUser, toast, clearCache, getDiagLog, clearDiagLog, admin
 const tabbar = require('../../utils/tabbar')
 const version = require('../../utils/version')
 
+// v8.10.6：把 ISO(UTC) 时间转成北京时间显示
+// 之前直接 slice 截字符串，显示的是 UTC 时间（比北京时间少 8 小时），看着很费解。
+function beijingTime(iso) {
+  if (!iso) return ''
+  const t = new Date(iso).getTime()
+  if (isNaN(t)) return String(iso).slice(0, 16).replace('T', ' ')
+  const d = new Date(t + 8 * 3600 * 1000)
+  const p = function (n) { return (n < 10 ? '0' : '') + n }
+  return d.getUTCFullYear() + '-' + p(d.getUTCMonth() + 1) + '-' + p(d.getUTCDate()) +
+    ' ' + p(d.getUTCHours()) + ':' + p(d.getUTCMinutes())
+}
+
+// v8.10.6：把微信的英文报错翻成人话
+function friendlyMsg(msg) {
+  const m = String(msg || '')
+  if (/user refuse to accept the msg/i.test(m)) return '订阅授权已用尽，需重新授权'
+  if (/template id is empty|not exist/i.test(m)) return '提醒模板未配置'
+  if (/access_token|invalid appid|invalid appsecret/i.test(m)) return '微信凭证获取失败'
+  if (/未绑定微信 openid/.test(m)) return '未绑定微信'
+  if (/未开启/.test(m)) return '未开启该提醒'
+  return m.slice(0, 60)
+}
+
 Page({
   data: {
     userName: '',
@@ -44,11 +67,11 @@ Page({
           const logs = (res.logs || []).slice(0, 12).map(function (l) {
             return {
               key: (l.key || '') + (l.createdAt || ''),
-              time: l.createdAt ? String(l.createdAt).slice(5, 16).replace('T', ' ') : '',
+              time: beijingTime(l.createdAt),
               name: l.name || '',
               type: l.type === 'missedCheckout' ? '签退提醒' : (l.type === 'missedCheckin' ? '签到提醒' : (l.type || '')),
               ok: !!l.ok,
-              msg: l.msg || ''
+              msg: l.ok ? '已发送' : friendlyMsg(l.msg)
             }
           })
           const subs = res.subscriptions || {}

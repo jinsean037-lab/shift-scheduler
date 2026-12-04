@@ -154,6 +154,18 @@
     <button class="btn btn-main ad-btn" loading="{{saving}}" bindtap="confirmSchedule">确认排班生效</button>
   </view>
 
+  <!-- v8.10.6 开启新一轮排班：页面内确认层（wx.showModal 真机上无反馈） -->
+  <view class="ad-modal-mask" wx:if="{{newRoundVisible}}" bindtap="cancelNewRound">
+    <view class="ad-modal-box" catchtap="noop">
+      <view class="ad-modal-title">开启新一轮排班</view>
+      <view class="ad-modal-tip">将当前排班归档到历史，并清空选班草稿与候补。成员之后可以重新选班。</view>
+      <view class="ad-modal-actions">
+        <view class="btn btn-second ad-modal-btn" bindtap="cancelNewRound">取消</view>
+        <view class="btn btn-main ad-modal-btn" bindtap="confirmNewRound">确认开启</view>
+      </view>
+    </view>
+  </view>
+
   <!-- v8.10.5 开启新一轮排班 -->
   <view class="card">
     <view class="card-head">

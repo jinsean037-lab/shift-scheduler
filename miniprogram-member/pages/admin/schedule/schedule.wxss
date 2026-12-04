@@ -250,3 +250,51 @@
   color: #94a3b8;
   font-size: 22rpx;
 }
+
+/* ========== 确认层（v8.10.6） ========== */
+.ad-modal-mask {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  background: rgba(15, 23, 42, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 999;
+  padding: 60rpx;
+}
+
+.ad-modal-box {
+  width: 100%;
+  max-width: 620rpx;
+  background: #fff;
+  border-radius: 24rpx;
+  padding: 36rpx 32rpx 28rpx;
+}
+
+.ad-modal-title {
+  font-size: 32rpx;
+  font-weight: 700;
+  color: #1f2937;
+  margin-bottom: 16rpx;
+}
+
+.ad-modal-tip {
+  font-size: 26rpx;
+  color: #6b7280;
+  line-height: 1.7;
+  margin-bottom: 28rpx;
+}
+
+.ad-modal-actions {
+  display: flex;
+  gap: 20rpx;
+}
+
+.ad-modal-btn {
+  flex: 1;
+  text-align: center;
+  padding: 20rpx 0;
+}

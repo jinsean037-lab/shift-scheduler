@@ -1246,3 +1246,49 @@ Render 实例每次部署都会重启（`setInterval` 重置），错过的时�
 
 - `verify_wxdiag.js`：诊断接口 / 鉴权 / 测试发送 / 重发 / 归档接口
 - `verify_schedule_v8105.js`：picker 拆分、时间拼接、开启新一轮、历史排班、诊断卡片
+
+
+## v8.10.6 — 修「开始新一轮排班」点不了 + 审核页只看未处理 + 打卡时弹窗问开启提醒
+
+本轮解决四个具体问题：管理员排班页按钮无响应、审核页列表太长、微信提醒额度用尽没有补授权入口、诊断信息时间看不懂。
+
+### 1) 「开启新一轮排班」按钮一直点不了
+
+**原来**：用 `wx.showModal` 做二次确认。真机上点了按钮像没反应（`wx.showModal` 在部分基础库/场景下静默失败，用户也无法判断是按钮坏了还是弹窗没出来）。
+
+**修复**：改成**页面内自绘确认层**（`newRoundVisible` + `confirmNewRound` / `cancelNewRound` + `noop` 阻止冒泡），新增 `.ad-modal-*` 样式。点一下立刻弹出确认层，反馈明确；确认后调 `POST /api/admin/schedule-archive`。
+
+> 教训：凡是「关键操作 + 用户反馈是点了没反应」的，都优先用页面内自绘弹层，不要用 `wx.showModal`。
+
+### 2) 管理员审核页只显示未处理
+
+`pages/admin/review`：拉取列表后按 `status === 'pending'` 过滤，补报与补签退都只留待办。
+
+- 空态文案改为「暂无待审核的补报 / 暂无待审核的补签退」
+- card-desc 注明「已处理记录请到网页端查看或撤回」
+- 顺手删掉永远走不到的「撤回重审」分支（`reopenOvertime`），小程序端只承担「处理待办」这一件事
+
+### 3) 打卡时弹窗询问开启提醒（重点）
+
+**用户诉求**：签退时弹窗问是否开启签到提醒，签到时弹窗问是否开启签退提醒。
+
+**为什么必要**：微信「一次性订阅消息」是「一次授权换一条消息」，额度用完就发不出来。之前只在「消息提醒」页集中授权，成员不会特意去点，额度很快耗尽（诊断日志里的 `user refuse to accept the msg` / errcode 43101 就是这个）。把授权动作挪到打卡这个「本来就要点一下」的时刻，是最自然的补额度时机。
+
+**实现要点**：
+
+- `pages/index/index.js` 新增 `REMIND_META` / `askRemind` / `scheduleRemind` / `onRemindEnable` / `onRemindSkip` / `saveSubSetting`
+- 签到成功 → 延迟 2.8 秒（等庆祝动画放完）弹「开启签退提醒？」→ `missedCheckout`
+- 签退成功 → 同样弹「开启签到提醒？」→ `missedCheckin`
+- **弹层必须页面内自绘**：`wx.requestSubscribeMessage` 要求在用户手势的**同步回调**里调用，中间不能有 `await` / `Promise` / `setTimeout`，否则报 `can only be invoked by user tap action`。`setData` 是同步的，可以放在前面。
+- 保存设置时先 GET 现有 `settings` 再合并 PUT —— 后端 `normalizeWechatSubscriptionSettings` 是**覆盖式写入**，只传一个字段会把其余开关（`shiftSwap` / `missedCheckin` 等）全部清成 false
+- 用户点「拒绝」时**不改**开关（只更新 `subscribeResult`），避免提醒被永久关掉；点「禁止」才置 false
+- 当天点过「暂不开启」就不再打扰（本地 storage `remindDeclined_<key>`）
+
+### 4) 诊断信息可读性
+
+- `pages/profile`：`beijingTime()` 把 ISO(UTC) 时间转成北京时间显示（原来直接 slice，显示 UTC，少 8 小时看着很费解）
+- `pages/profile`：`friendlyMsg()` 把微信英文报错翻成人话（`user refuse to accept the msg` → 「订阅授权已用尽，需重新授权」）
+
+### 防回归
+
+- `verify_v8106.js`：① 排班页自绘确认层 ② 审核页只显示 pending ③ 签到/签退的提醒弹层（含「同一 tick 内同步调用 requestSubscribeMessage」「保存时不误清其它开关」「reject 不改开关」）④ 诊断时间转北京时间 + 英文报错翻译
