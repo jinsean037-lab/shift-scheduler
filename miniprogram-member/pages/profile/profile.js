@@ -77,7 +77,13 @@ Page({
           const subs = res.subscriptions || {}
           const subList = Object.keys(subs).map(function (n) {
             const s = subs[n] || {}
-            return { name: n, bound: !!s.bound, boundAt: s.boundAt || '' }
+            const q = s.quotaExhausted || {}
+            return {
+              name: n,
+              bound: !!s.bound,
+              boundAt: s.boundAt || '',
+              quotaOut: !!(q.missedCheckin || q.missedCheckout)
+            }
           })
           this.setData({
             wxDiag: {

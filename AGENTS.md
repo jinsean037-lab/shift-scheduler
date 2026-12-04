@@ -1299,3 +1299,65 @@ Render 实例每次部署都会重启（`setInterval` 重置），错过的时�
 ### 防回归
 
 - `verify_v8106.js`：① 排班页自绘确认层 ② 审核页只显示 pending ③ 签到/签退的提醒弹层（含「同一 tick 内同步调用 requestSubscribeMessage」「保存时不误清其它开关」「reject 不改开关」）④ 诊断时间转北京时间 + 英文报错翻译
+
+
+## v8.10.7 — 提醒窗口收窄到前后 5 分钟 + 「已开启就不弹」
+
+两个诉求：① 成员已经开启了提醒就别反复弹窗；② 发送提醒的时间太早，要细到前后五分钟。
+
+### 1) 提醒窗口：目标时刻 ±5 分钟
+
+v8.10.5 为了对抗「实例重启 / 晚绑定微信导致错过提醒」，把窗口放宽到 **前 15 分钟 ~ 后 30 分钟**（45 分钟）。副作用是：上班前 15 分钟就收到「记得签到」，用户觉得太早。
+
+v8.10.7 改成：
+
+```js
+const REMINDER_LEAD_MIN = 5      // 提前 5 分钟开始发
+const REMINDER_TAIL_MIN = 5      // 延后 5 分钟内是「准时窗口」
+const REMINDER_FALLBACK_MIN = 15 // 延后 5~15 分钟是「兜底补发」
+```
+
+- **主窗口** = 目标 ±5 分钟：正常情况下第一次进入窗口就发，绝不会提前太多
+- **兜底窗口** = 目标 +5 ~ +15 分钟：只在「主窗口一次都没发出去」时才有意义（实例重启/休眠错过），**只往后补，不会更早**
+- 去重逻辑（只认「成功发过」）保证兜底不会重复打扰
+
+### 2) 「已开启就不弹」—— 但要区分「开关」和「额度」
+
+**关键认知**：微信一次性订阅消息是「一次授权换一条消息」，授权一次就少一次。
+「成员已开启提醒」这个开关状态，**不代表还有发送额度**。额度用尽时发送会返回
+`errcode 43101`（user refuse to accept the msg），提醒就彻底发不出来了。
+
+所以如果简单地写成「已开启就不弹」，提醒会在额度耗尽后**静默失效** —— 正是用户最初报的「到点没收到提醒」。
+
+v8.10.7 的做法：**平时绝不打扰，额度真的用尽了才提示重新授权。**
+
+**后端**：
+
+- `sendWechatSubscribeMessage`：识别 `errcode 43101`，返回 `quotaExhausted: true`
+- `recordAttendanceReminder`：把 `quotaExhausted` 写进发送日志
+- 新增 `GET /api/member/wechat-reminder-state`：按最近 7 天的 43101 失败日志判定
+  `needReauth.missedCheckin` / `needReauth.missedCheckout`
+- `PUT /api/member/wechat-subscription` 支持 `granted: [key]`：用户重新授权成功后，
+  清掉这个人的对应额度用尽标记（否则下次打卡还会重复让他授权）
+- `GET /api/admin/wechat-reminder-status` 增加每人的 `quotaExhausted` 状态
+
+**小程序端**（`pages/index/index.js`）弹窗判定：
+
+| 情况 | 是否弹窗 | 文案 |
+|---|---|---|
+| 已开启 + 额度充足 | **不弹** | —— |
+| 已开启 + 额度用尽 | 弹 | 「XX 提醒需要重新授权」 |
+| 从未开启过 | 弹 | 「开启 XX 提醒？」 |
+| 当天点过「暂不开启」 | 不弹 | —— |
+
+- `scheduleRemind` 弹之前先 `loadRemindState()` 刷新一次（额度可能刚在服务端被标记）
+- `REMIND_META` 增加 `titleReauth` / `descReauth` 两套文案
+- 授权成功后本地 `remindState[key] = false` + PUT 带 `granted`，双端状态同步复位
+
+**管理员诊断卡片**：微信绑定列表新增「额度正常 / 额度已用尽」一列。
+
+### 防回归
+
+- `verify_v8107.js`：① 窗口边界（提前 6 分钟不发、延后 15 分钟停）② 43101 识别与 needReauth 判定
+  ③ granted 清标记 ④ 小程序端「已开启就不弹」判定
+- `verify_v8106.js` 第 ③ 组重写：覆盖「已开启不弹 / 额度用尽弹 / 从未开启弹 / granted 回传 / reject 不改开关」

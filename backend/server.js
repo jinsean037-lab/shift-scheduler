@@ -3480,7 +3480,7 @@ app.get('/api/member/wechat-subscription', async (req, res) => {
 
 app.put('/api/member/wechat-subscription', async (req, res) => {
   try {
-    const { name, settings } = req.body || {}
+    const { name, settings, granted } = req.body || {}
     if (!name) return res.json({ ok: false, msg: '缺少姓名' })
     const store = await readStore()
     if (!store.members.includes(name)) return res.json({ ok: false, msg: '成员不存在' })
@@ -3490,7 +3490,65 @@ app.put('/api/member/wechat-subscription', async (req, res) => {
     const clean = normalizeWechatSubscriptionSettings(input, current)
     store.wechatSubscriptions[name] = clean
     await writeStore({ wechatSubscriptions: store.wechatSubscriptions })
+
+    // v8.10.7：用户重新授权成功后，清掉这个人的「额度用尽」标记，
+    // 否则下一次打卡还会弹窗让他再授权一次（已经授权过了，不该重复打扰）。
+    const grantedList = Array.isArray(granted) ? granted : []
+    if (grantedList.length && Array.isArray(store.wechatReminderLogs)) {
+      const before = store.wechatReminderLogs.length
+      store.wechatReminderLogs = store.wechatReminderLogs.filter(function (log) {
+        if (log.name !== name) return true
+        if (!log.quotaExhausted) return true
+        return grantedList.indexOf(log.type) < 0
+      })
+      if (store.wechatReminderLogs.length !== before) {
+        await writeStore({ wechatReminderLogs: store.wechatReminderLogs })
+      }
+    }
     res.json({ ok: true, msg: '订阅提醒设置已保存', settings: clean })
+  } catch (e) {
+    res.status(500).json({ ok: false, msg: '服务器错误' })
+  }
+})
+
+// v8.10.7：成员端 —— 查「我的提醒还剩多少额度」
+// 背景：微信一次性订阅是「一次授权换一条消息」，授权额度用一次少一次。
+//      用户看到的「已开启」只是开关状态，不代表还有余额 —— 额度用尽时
+//      发送会返回 43101，提醒就发不出来了。
+// 这个接口让小程序端知道「现在需不需要提示我重新授权」：
+//   needReauth.missedCheckout = true  → 签退提醒需要重新授权
+//   needReauth.missedCheckin  = true  → 签到提醒需要重新授权
+// 只有额度真的用尽了才提示，平时绝不打扰。
+app.get('/api/member/wechat-reminder-state', async (req, res) => {
+  try {
+    const name = req.query.name
+    if (!name) return res.json({ ok: false, msg: '缺少姓名' })
+    const store = await readStore()
+    const logs = store.wechatReminderLogs || []
+    const sub = (store.wechatSubscriptions || {})[name] || {}
+    // 只看最近 7 天的失败日志：额度是最近用掉的，很久以前的失败不算数
+    const since = Date.now() - 7 * 24 * 3600 * 1000
+    const recentFails = logs.filter(function (log) {
+      if (log.ok) return false
+      if (!log.quotaExhausted) return false
+      const t = new Date(log.createdAt || 0).getTime()
+      return !isNaN(t) && t >= since
+    })
+    const needReauth = {
+      missedCheckout: recentFails.some(function (l) { return l.type === 'missedCheckout' }),
+      missedCheckin: recentFails.some(function (l) { return l.type === 'missedCheckin' })
+    }
+    res.json({
+      ok: true,
+      name: name,
+      bound: !!sub.openid,
+      enabled: {
+        missedCheckout: sub.missedCheckout !== false,
+        missedCheckin: sub.missedCheckin !== false
+      },
+      needReauth: needReauth,
+      lastQuotaError: recentFails.length ? (recentFails[recentFails.length - 1].createdAt || '') : ''
+    })
   } catch (e) {
     res.status(500).json({ ok: false, msg: '服务器错误' })
   }
@@ -3556,7 +3614,19 @@ async function sendWechatSubscribeMessage(store, name, templateKey, page, data) 
     }
   )
   const result = await r.json()
-  if (result.errcode) return { ok: false, msg: result.errmsg || '微信订阅消息发送失败', result }
+  if (result.errcode) {
+    // v8.10.7：errcode 43101 = user refuse to accept the msg
+    // 微信一次性订阅的额度用尽 / 用户从未授权 / 用户取消授权，都会返回这个码。
+    // 它是「需要用户重新授权」最可靠的信号 —— 标记出来，小程序端才会在打卡时
+    // 提示重新授权；额度充足时照常发，绝对不打扰用户。
+    const quotaExhausted = Number(result.errcode) === 43101
+    return {
+      ok: false,
+      quotaExhausted: quotaExhausted,
+      msg: result.errmsg || '微信订阅消息发送失败',
+      result
+    }
+  }
   return { ok: true, result }
 }
 
@@ -3593,19 +3663,27 @@ function formatWechatDateTime(dateStr, minuteOrHHMM) {
   return `${m[1]}年${Number(m[2])}月${Number(m[3])}日 ${hhmm}`
 }
 
-// 提醒窗口（v8.10.5 放宽）
-// 原来只有「班次开始后 10 分钟」这一个窗口，太窄：
-//   - 用户没绑定微信 / 授权用尽 → 那 10 分钟里发失败，就永远收不到了
-//   - Render 实例刚好重启（每次部署都会）→ 定时器重置，错过时间点不补发
-// 现在改成：班次开始前 15 分钟 ~ 开始后 30 分钟（45 分钟窗口），
-// 只要人还没签到，实例重启后醒过来仍有机会补发。
-const REMINDER_LEAD_MIN = 15
-const REMINDER_TAIL_MIN = 30
+// 提醒窗口（v8.10.7 收窄）
+// v8.10.5 原来是「班次开始前 15 分钟 ~ 开始后 30 分钟」（共 45 分钟窗口）：
+//   - 好处：实例重启 / 用户晚绑定微信也还有机会补发
+//   - 坏处：太早了 —— 上班前 15 分钟就收到「记得签到」，用户觉得莫名其妙
+// 现在改成：
+//   主窗口 = 目标时刻 ±5 分钟（REMINDER_LEAD_MIN / REMINDER_TAIL_MIN）
+//   兜底补发 = 目标后 5 ~ 30 分钟（REMINDER_FALLBACK_MIN）
+//   —— 兜底只在「主窗口内一次都没发出去」时才起作用（实例重启/休眠错过），
+//      正常情况下第一次进入主窗口就发，绝不会提前太多。
+const REMINDER_LEAD_MIN = 5
+const REMINDER_TAIL_MIN = 5
+const REMINDER_FALLBACK_MIN = 15
 // 同一 (日期,时段,类型,人) 失败最多重试几次，避免一直刷微信接口
 const REMINDER_MAX_RETRY = 5
 
 function isReminderWindow(nowMin, targetMin) {
-  return nowMin >= targetMin - REMINDER_LEAD_MIN && nowMin < targetMin + REMINDER_TAIL_MIN
+  // 主窗口：目标前后 5 分钟
+  if (nowMin >= targetMin - REMINDER_LEAD_MIN && nowMin < targetMin + REMINDER_TAIL_MIN) return true
+  // 兜底：实例重启/休眠错过主窗口后，仍允许补发一次（只往后补，不会更早）
+  if (nowMin >= targetMin + REMINDER_TAIL_MIN && nowMin < targetMin + REMINDER_FALLBACK_MIN) return true
+  return false
 }
 
 function reminderLogKey(date, slotId, type, name) {
@@ -3643,6 +3721,7 @@ async function recordAttendanceReminder(store, date, slotId, type, name, templat
     type,
     name,
     ok: !!result.ok,
+    quotaExhausted: !!result.quotaExhausted,
     msg: result.msg || '',
     createdAt: new Date().toISOString()
   })
@@ -3742,14 +3821,25 @@ app.get('/api/admin/wechat-reminder-status', requireAdmin, async (req, res) => {
 
     const subscriptions = {}
     const subs = store.wechatSubscriptions || {}
+    const since7d = Date.now() - 7 * 24 * 3600 * 1000
     Object.keys(subs).forEach(function (name) {
       const s = subs[name] || {}
+      // v8.10.7：标出哪些人额度已用尽（需要重新授权）
+      const quotaOut = { missedCheckin: false, missedCheckout: false }
+      ;(store.wechatReminderLogs || []).forEach(function (log) {
+        if (log.ok || !log.quotaExhausted || log.name !== name) return
+        const t = new Date(log.createdAt || 0).getTime()
+        if (isNaN(t) || t < since7d) return
+        if (log.type === 'missedCheckin') quotaOut.missedCheckin = true
+        if (log.type === 'missedCheckout') quotaOut.missedCheckout = true
+      })
       subscriptions[name] = {
         bound: !!s.openid,
         openid: s.openid ? String(s.openid).slice(0, 10) + '…' : '',
         boundAt: s.boundAt || '',
         missedCheckin: s.missedCheckin !== false,
-        missedCheckout: s.missedCheckout !== false
+        missedCheckout: s.missedCheckout !== false,
+        quotaExhausted: quotaOut
       }
     })
 

@@ -92,6 +92,7 @@
       <view class="wxdiag-row" wx:for="{{wxDiag.subs}}" wx:key="name">
         <text class="wxdiag-slot">{{item.name}}</text>
         <text class="wxdiag-members {{item.bound ? 'ok' : 'bad'}}">{{item.bound ? '已绑定' : '未绑定'}}</text>
+        <text class="wxdiag-members {{item.quotaOut ? 'bad' : 'ok'}}">{{item.quotaOut ? '额度已用尽' : '额度正常'}}</text>
       </view>
     </view>
 

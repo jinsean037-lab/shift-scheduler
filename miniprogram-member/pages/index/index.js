@@ -93,7 +93,8 @@ Page({
     remindTitle: '',
     remindDesc: '',
     remindLoading: false,
-    subSettings: {}              // 当前的微信提醒设置（missedCheckin / missedCheckout 等）
+    subSettings: {},              // 当前的微信提醒设置（missedCheckin / missedCheckout 等）
+    remindState: {}               // 服务端判定：哪些提醒的额度已用尽，需要重新授权
   },
   onShow() {
     const user = requireUser()
@@ -106,6 +107,7 @@ Page({
     this.loadMonthlyStats()
     this.loadRating()
     this.loadSubSettings()
+    this.loadRemindState()
   },
   onPullDownRefresh() {
     this.loadToday().finally(() => wx.stopPullDownRefresh())
@@ -417,11 +419,15 @@ Page({
   REMIND_META: {
     missedCheckout: {
       title: '开启签退提醒？',
-      desc: '下班时用微信提醒你签退，不用担心忘记打卡。'
+      desc: '下班时用微信提醒你签退，不用担心忘记打卡。',
+      titleReauth: '签退提醒需要重新授权',
+      descReauth: '上一次的微信提醒额度已经用完了，重新授权后到点才会收到提醒。'
     },
     missedCheckin: {
       title: '开启签到提醒？',
-      desc: '上班时段开始前用微信提醒你签到，别漏打卡。'
+      desc: '上班时段开始前用微信提醒你签到，别漏打卡。',
+      titleReauth: '签到提醒需要重新授权',
+      descReauth: '上一次的微信提醒额度已经用完了，重新授权后到点才会收到提醒。'
     }
   },
   // 打卡成功后询问（延迟一点，等庆祝动画放完再弹，避免两层遮罩打架）
@@ -429,7 +435,8 @@ Page({
     if (this._remindTimer) clearTimeout(this._remindTimer)
     this._remindTimer = setTimeout(() => {
       this._remindTimer = null
-      this.askRemind(key)
+      // 弹之前先拉一次最新状态：额度可能刚刚在服务端被标记为用尽
+      this.loadRemindState().then(() => this.askRemind(key))
     }, 2800)
   },
   onUnload() {
@@ -448,10 +455,24 @@ Page({
       console.error('loadSubSettings', e)
     }
   },
+  // v8.10.7：读服务端判定 —— 提醒额度是否已用尽
+  // 只有额度真的用尽（微信返回 43101）才需要提示用户重新授权，
+  // 否则提醒照常发出去，不打扰用户。
+  async loadRemindState() {
+    const user = requireUser()
+    if (!user) return
+    try {
+      const data = await request('/member/wechat-reminder-state?name=' + encodeURIComponent(user.name))
+      this.setData({ remindState: (data && data.needReauth) || {} })
+    } catch (e) {
+      console.error('loadRemindState', e)
+    }
+  },
   // 打卡成功后询问
-  // 说明：微信一次性订阅额度是「一次授权换一条消息」，用完就要再授权。
-  //      所以这里不按「已开启」跳过 —— 每次打卡都问一次，用户点同意就补一条额度。
-  //      只有当天明确点过「暂不开启」才不再打扰。
+  // v8.10.7 规则（用户要求：已开启了提醒就不要反复弹）：
+  //   ① 服务端说这个提醒额度已用尽 → 必须提示重新授权（否则提醒就彻底停了）
+  //   ② 从来没开启过这个提醒（服务端 enabled=false）→ 提示一次让他开启
+  //   ③ 其余情况（已开启且额度充足）→ 绝对不弹
   askRemind(key) {
     const meta = this.REMIND_META[key]
     if (!meta) return
@@ -459,11 +480,20 @@ Page({
     try {
       if (wx.getStorageSync(declinedKey) === todayStr()) return
     } catch (e) { /* ignore */ }
+    const state = this.data.remindState || {}
+    const sub = this.data.subSettings || {}
+    const needReauth = state[key] === true
+    const everEnabled = sub[key] !== false
+    // ③ 已开启 + 额度充足 → 不打扰
+    if (!needReauth && everEnabled) return
+    // ① 需要重新授权 → 换个说法，让用户知道为什么要点
+    const title = needReauth ? meta.titleReauth : meta.title
+    const desc = needReauth ? meta.descReauth : meta.desc
     this.setData({
       remindVisible: true,
       remindKey: key,
-      remindTitle: meta.title,
-      remindDesc: meta.desc
+      remindTitle: title,
+      remindDesc: desc
     })
   },
   // 点遮罩 = 单纯收起（不记录「今天已拒绝」，下次打卡还会问）
@@ -505,7 +535,7 @@ Page({
         this.setData({ remindVisible: false, remindKey: '', remindLoading: false })
         const r = res[templateId]
         if (r === 'accept') {
-          this.saveSubSetting(key, true, res)
+          this.saveSubSetting(key, true, res, [key])
           toast('提醒已开启，到点会微信通知你', 'success')
         } else if (r === 'ban') {
           // 被「禁止」= 用户在微信里关了这类消息，关掉服务端开关
@@ -535,7 +565,8 @@ Page({
   },
   // 保存提醒开关到服务器（后端 normalize 会覆盖式写入，所以先取回现有设置再合并）
   // on 传 null 表示不改这个开关，只更新 subscribeResult
-  async saveSubSetting(key, on, subscribeResult) {
+  // granted 传本轮新授权成功的提醒项，后端会清掉对应的「额度用尽」标记
+  async saveSubSetting(key, on, subscribeResult, granted) {
     const user = requireUser()
     if (!user) return
     try {
@@ -546,12 +577,18 @@ Page({
       merged.subscribeResult = Object.assign({}, base.subscribeResult || {}, subscribeResult || {})
       await request('/member/wechat-subscription', {
         method: 'PUT',
-        data: { name: user.name, settings: merged }
+        data: { name: user.name, settings: merged, granted: granted || [] }
       })
       if (on !== null && on !== undefined) {
         const next = Object.assign({}, this.data.subSettings || {})
         next[key] = on
         this.setData({ subSettings: next })
+      }
+      // 授权成功 → 额度已补上，本地也不用再提示重新授权了
+      if (Array.isArray(granted) && granted.length) {
+        const st = Object.assign({}, this.data.remindState || {})
+        granted.forEach(function (k) { st[k] = false })
+        this.setData({ remindState: st })
       }
     } catch (e) {
       console.error('saveSubSetting', e)
