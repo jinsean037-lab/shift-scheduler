@@ -77,6 +77,7 @@ Page({
     historyPeriods: [],
     // v8.10.6：开启新一轮排班的确认层
     newRoundVisible: false,
+    archiving: false,
     // 候补名单
     waitlist: []
   },
@@ -499,7 +500,7 @@ Page({
   },
   confirmNewRound() {
     const self = this
-    this.setData({ newRoundVisible: false, saving: true })
+    this.setData({ newRoundVisible: false, archiving: true })
     adminRequest('/admin/schedule-archive', {
       method: 'POST',
       data: {}
@@ -512,7 +513,7 @@ Page({
     }).catch(function (e) {
       toast((e && e.message) || '操作失败')
     }).then(function () {
-      self.setData({ saving: false })
+      self.setData({ archiving: false })
     })
   }
 })

@@ -1,4 +1,14 @@
 <view class="page ad-page">
+  <!-- 0. 开启新一轮排班（v8.10.6 上移到顶部：之前放在长页面末尾，管理员容易以为没有这个功能） -->
+  <view class="card">
+    <view class="card-head">
+      <view class="card-title"><view class="card-bar"></view>开启新一轮排班</view>
+      <view class="card-meta" wx:if="{{confirmed}}">当前排班已确认</view>
+    </view>
+    <view class="card-desc">把当前排班归档到历史，并清空选班草稿与候补。成员之后可以重新选班。</view>
+    <button class="btn btn-ghost ad-btn" loading="{{archiving}}" bindtap="startNewRound">开启新一轮排班</button>
+  </view>
+
   <!-- 1. 选班开启时间 -->
   <view class="card">
     <view class="card-head">
@@ -150,7 +160,7 @@
         <view class="picker">{{scheduleEnd || '点击选择结束日期'}}</view>
       </picker>
     </view>
-    <view class="ad-tip">确认后成员不能再选班；需要重开新一轮，请用下面的「开启新一轮排班」。</view>
+    <view class="ad-tip">确认后成员不能再选班；需要重开新一轮，请用页面上方的「开启新一轮排班」。</view>
     <button class="btn btn-main ad-btn" loading="{{saving}}" bindtap="confirmSchedule">确认排班生效</button>
   </view>
 
@@ -164,15 +174,6 @@
         <view class="btn btn-main ad-modal-btn" bindtap="confirmNewRound">确认开启</view>
       </view>
     </view>
-  </view>
-
-  <!-- v8.10.5 开启新一轮排班 -->
-  <view class="card">
-    <view class="card-head">
-      <view class="card-title"><view class="card-bar"></view>开启新一轮排班</view>
-    </view>
-    <view class="card-desc">把当前排班归档到历史，并清空选班草稿与候补。成员之后可以重新选班。</view>
-    <button class="btn btn-ghost ad-btn" loading="{{saving}}" bindtap="startNewRound">开启新一轮排班</button>
   </view>
 
   <!-- v8.10.5 历史排班 -->
