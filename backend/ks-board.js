@@ -1,43 +1,65 @@
 /**
- * 课室占用看板抓取模块（v8.11）
+ * 课室占用数据仓库（v8.11.1）
  * ------------------------------------------------------------------
- * 数据源：中山大学岭南学院综合信息管理系统 · 课室占用看板
- *        http://202.116.92.49/ 下的「课室占用看板」页面
+ * 背景与架构演进：
  *
- * 为什么要做这个模块：
- *   课室占用信息只在这个系统里看，助理们经常问「明天哪个教室空着」。
- *   但这个系统：
- *     ① 只在校内网能进（根路径是登录页）
- *     ② 没有 CORS 响应头 —— 网页端/小程序端都不能直接 fetch
- *     ③ 小程序的 wx.request 只能请求已备案的 https 域名，不能用 IP
- *   所以唯一可行的做法是：由后端代理抓取 → 解析成 JSON → 缓存 → 提供给两端。
+ *   v8.11 初版：Render 后端直接抓教务系统 → 失败。
+ *   实测原因：教务系统（202.116.92.49）属于中国教育和科研网（CERNET），
+ *   **境外出口访问不到**：
+ *     - 校园网内的电脑     → ✅ 4.5~9.5 秒抓到 400KB
+ *     - 国内教育网侧出口   → ✅ 能抓到
+ *     - Render（境外）     → ❌ UNREACHABLE，25 秒超时
+ *   这不是配置问题，是网络位置问题，调参/换 URL 都解决不了。
  *
- * 抓取特征（实测）：
- *   - 单次响应约 400KB，服务端渲染耗时 4.5~9.5 秒（很慢，必须缓存）
- *   - 免登录参数 nocklogin=1
- *   - starttime=YYYY-MM-DD 可以定位到那一周（7 天 × 上午/下午/晚上）
- *   - 学期末周会被截断（例如 2026-12-28 那周只有 4 天）
- *   - 没有 CORS 头，且响应是 GB2312/UTF-8 混杂的中文 HTML
+ *   同时，两端也无法「自己直连」：
+ *     - 网页端：浏览器 fetch 被 CORS 拦（教务系统无 Access-Control-Allow-Origin）；
+ *       iframe 也行不通——我们的页面是 HTTPS，嵌 HTTP iframe 属于混合内容会被浏览器拦截。
+ *     - 小程序端：wx.request 只能用已备案 https 域名（不能用 IP）；
+ *       web-view 的业务域名同样要 ICP 备案，.onrender.com 备不了案。
  *
- * 设计要点：
- *   ① 按「周」为单位缓存（starttime 的语义是周）
- *   ② 同 key 请求去重（单飞）—— 抓一次要 5~9 秒，不能并发打爆教务系统
- *   ③ 抓取失败时区分「连不上」与「解析失败」，给前端不同的提示
- *   ④ 绝不把教务系统的原始 HTML 吐给前端
+ *   v8.11.1 方案：**校园网内的采集器 → 给两端供数**
+ *     ① 采集器（tools/ks-collector）跑在校园网内的机器上。
+ *        主模式是「被调用现抓」：Render 收到查询请求时反过来调采集器的 /fetch，
+ *        采集器当场去教务系统抓一次再返回 —— 满足「有人看时才现抓」。
+ *        备模式是「主动推送」：采集器定时 POST /api/ks/push 到 Render。
+ *     ② Render 把拿到的数据缓起来，对外仍是 /api/ks/rooms
+ *     ③ 网页端 / 小程序端**代码不用改**，照常调 /api/ks/rooms
+ *
+ *   这样数据来自校园网，且绕开了 CORS 和小程序域名白名单两个死结。
+ *
+ * 数据来源标识（前端会显示出来，让用户知道数据是谁抓的）：
+ *   'collector' —— 校园网采集器推送的（正常情况）
+ *   'direct'    —— Render 自己抓的（只有 Render 能出网到该 IP 时才可能）
+ *   'stale'     —— 用的是过期缓存
  */
 
 const http = require('http')
+const https = require('https')
 
 // ========== 配置 ==========
 const KS_BASE = process.env.KS_BOARD_BASE || 'http://202.116.92.49'
 const KS_PATH = '/servlet/showpage'
 const KS_TIMEOUT_MS = Number(process.env.KS_TIMEOUT_MS || 25000)
 const KS_CACHE_TTL_MS = Number(process.env.KS_CACHE_TTL_MS || 10 * 60 * 1000)
-const KS_USER_AGENT = 'shift-scheduler-ks-board/1.0'
+// 采集器推送的数据，在多久之内算「新鲜」
+const KS_FRESH_MS = Number(process.env.KS_FRESH_MS || 30 * 60 * 1000)
+// 超过多久就完全不用了（宁可报「数据太旧」也不给过期数据）
+const KS_MAX_AGE_MS = Number(process.env.KS_MAX_AGE_MS || 12 * 60 * 60 * 1000)
+// 采集器推送用的密钥（防止被人随便刷数据）
+const KS_PUSH_TOKEN = process.env.KS_PUSH_TOKEN || ''
 
-// 缓存：key = 周起始日字符串
-const cache = new Map()          // key -> { ts, data }
-const inflight = new Map()       // key -> Promise
+// ===== v8.11.1：回调校园网采集器 =====
+// 采集器部署在校园网内的机器上（Render 访问不到 CERNET，它可以）。
+// Render 收到查询请求时反过来调它，让它**当场**抓一次 —— 满足「有人看时才现抓」。
+const KS_FETCH_BASE = (process.env.KS_FETCH_BASE || '').replace(/\/+$/, '')
+const KS_FETCH_TOKEN = process.env.KS_FETCH_TOKEN || ''
+const KS_FETCH_TIMEOUT_MS = Number(process.env.KS_FETCH_TIMEOUT_MS || 35000)
+
+const KS_USER_AGENT = 'shift-scheduler-ks-board/1.1'
+
+// 内存缓存：key = 周起始日
+const cache = new Map()      // key -> { ts, data }
+const inflight = new Map()   // key -> Promise
 
 // ========== 工具 ==========
 function pad2(n) { return (n < 10 ? '0' : '') + n }
@@ -66,7 +88,6 @@ function nextWeekStart(dateStr) {
   return toDateStr(d)
 }
 
-// HTML 实体解码（教务系统里中文基本是原样 UTF-8，但偶尔有 &nbsp; &amp;）
 function decodeEntities(s) {
   return String(s || '')
     .replace(/&nbsp;/g, ' ')
@@ -81,7 +102,7 @@ function stripTags(s) {
   return decodeEntities(String(s || '').replace(/<[^>]*>/g, '')).replace(/\s+/g, ' ').trim()
 }
 
-// ========== 抓取 ==========
+// ========== 抓取（仅当 Render 能出网时才用得上） ==========
 function fetchBoard(starttime) {
   return new Promise(function (resolve, reject) {
     const qs = 'eventID=61001&all_mba_res=ks.kb.list&nocklogin=1&starttime=' + encodeURIComponent(starttime)
@@ -98,7 +119,6 @@ function fetchBoard(starttime) {
       let size = 0
       res.on('data', function (c) {
         size += c.length
-        // 防御：异常大的响应直接掐断（正常约 400KB）
         if (size > 8 * 1024 * 1024) {
           req.destroy()
           reject(new Error('响应过大'))
@@ -126,7 +146,6 @@ function fetchBoard(starttime) {
 }
 
 // ========== 解析 ==========
-// 表头：<td width="12%" colspan="3" >星期一（2026-12-07）</td>
 function parseHeaderDates(html) {
   const navBlock = html.indexOf('<div id="nav">')
   const contentStart = html.indexOf('<div id="table_content"')
@@ -140,8 +159,6 @@ function parseHeaderDates(html) {
   return days
 }
 
-// 单元格里的占用详情：
-//   <p class='w_tqxx'><font style=color:red>本科</font></br>鲁晓东 本科:国际经济学 19:00-21:35</p>
 function parseCellDetail(inner) {
   const items = []
   const re = /<p class='w_tqxx'><font[^>]*>([^<]*)<\/font><\/br>([^<]*)/g
@@ -158,7 +175,6 @@ function parseCellDetail(inner) {
 // 原始 HTML 里 jxxm_div 内是多段换行分隔的文本，所以要拆成数组。
 function parseTagList(tagHtml) {
   const list = []
-  // 先把 <br> / 换行当成分隔符
   const parts = String(tagHtml || '')
     .replace(/<br\s*\/?>/gi, '\n')
     .split(/[\r\n]+/)
@@ -175,7 +191,6 @@ function parseBoard(html) {
   if (start === -1) throw new Error('未找到课室表格（可能返回的是登录页）')
   const body = html.slice(start)
 
-  // 按 <tr> 切行
   const rowRe = /<tr[^>]*>([\s\S]*?)<\/tr>/g
   const buildings = []
   let current = null
@@ -183,7 +198,6 @@ function parseBoard(html) {
   while ((rm = rowRe.exec(body)) !== null) {
     const rowHtml = rm[1]
 
-    // 教学楼（带 rowspan 的第一列）
     const bMatch = rowHtml.match(/<td[^>]*rowspan="(\d+)"[^>]*>([^<]*)<\/td>/)
     if (bMatch) {
       const name = stripTags(bMatch[2])
@@ -194,16 +208,13 @@ function parseBoard(html) {
     }
     if (!current) continue
 
-    // 课室名
     const roomMatch = rowHtml.match(/<div class="shows">([\s\S]*?)<\/div>/)
     if (!roomMatch) continue
     const roomName = stripTags(roomMatch[1])
     if (!roomName) continue
 
-    // 课室说明（鼠标悬停显示的那段）
     const descMatch = rowHtml.match(/<div style="display:none;" class="shoind">([\s\S]*?)<\/div>/)
 
-    // 座位数：课室名之后第一个纯数字 td
     let seats = null
     const afterRoom = rowHtml.slice(roomMatch.index + roomMatch[0].length)
     const seatMatch = afterRoom.match(/<td[^>]*>(\d+)<\/td>/)
@@ -224,7 +235,6 @@ function parseBoard(html) {
       cells.push({ types: types, items: items })
     }
 
-    // 格子数应当等于 天数 × 3；不足说明学期末被截断，按实际天数对齐
     const expect = days.length * 3
     const slots = []
     const n = Math.min(cells.length, expect)
@@ -254,20 +264,178 @@ function parseBoard(html) {
   return { days: days, buildings: buildings }
 }
 
+// ========== 回调校园网采集器现抓 ==========
+// 采集器返回的是**已解析的 JSON**（days / buildings），直接用即可。
+function fetchFromCollector(starttime) {
+  return new Promise(function (resolve, reject) {
+    if (!KS_FETCH_BASE) {
+      reject(new Error('未配置 KS_FETCH_BASE（没有可用的校园网采集器）'))
+      return
+    }
+    const u = new URL(KS_FETCH_BASE + '/fetch?starttime=' + encodeURIComponent(starttime))
+    const client = u.protocol === 'https:' ? https : http
+    const headers = { 'User-Agent': KS_USER_AGENT, Accept: 'application/json' }
+    if (KS_FETCH_TOKEN) headers['X-KS-Token'] = KS_FETCH_TOKEN
+    const started = Date.now()
+    const req = client.get(u, { timeout: KS_FETCH_TIMEOUT_MS, headers: headers }, function (res) {
+      const chunks = []
+      let size = 0
+      res.on('data', function (c) {
+        size += c.length
+        if (size > 12 * 1024 * 1024) {
+          req.destroy()
+          reject(new Error('采集器响应过大'))
+          return
+        }
+        chunks.push(c)
+      })
+      res.on('end', function () {
+        const body = Buffer.concat(chunks).toString('utf8')
+        let j = null
+        try { j = JSON.parse(body) } catch (e) {}
+        if (res.statusCode !== 200) {
+          reject(new Error('采集器返回 HTTP ' + res.statusCode + (j && j.msg ? '（' + j.msg + '）' : '')))
+          return
+        }
+        if (!j || !j.ok || !j.days || !j.buildings) {
+          reject(new Error('采集器返回的数据不完整'))
+          return
+        }
+        resolve({ data: j, ms: Date.now() - started })
+      })
+    })
+    req.on('timeout', function () {
+      req.destroy()
+      reject(new Error('采集器响应超时'))
+    })
+    req.on('error', function (err) {
+      reject(err)
+    })
+  })
+}
+
+// ========== 采集器推送入口 ==========
+/**
+ * 接收采集器推送的数据（已解析的 JSON）
+ * @param {object} payload { weekStart, days, buildings }
+ * @returns {object} { ok, msg }
+ */
+function pushFromCollector(payload) {
+  if (!payload || !payload.weekStart) {
+    return { ok: false, msg: '缺少 weekStart' }
+  }
+  if (!Array.isArray(payload.days) || !payload.days.length) {
+    return { ok: false, msg: '缺少 days' }
+  }
+  if (!Array.isArray(payload.buildings) || !payload.buildings.length) {
+    return { ok: false, msg: '缺少 buildings' }
+  }
+  const start = weekStartOf(payload.weekStart)
+  if (!start) return { ok: false, msg: 'weekStart 格式不对' }
+
+  const data = {
+    weekStart: start,
+    weekEnd: payload.days.length ? payload.days[payload.days.length - 1].date : '',
+    days: payload.days,
+    buildings: payload.buildings,
+    fetchedAt: Date.now(),
+    source: 'collector',
+    sourceMs: 0
+  }
+  cache.set(start, { ts: Date.now(), data: data })
+  return { ok: true, msg: '已接收', weekStart: start, roomCount: countRooms(data.buildings) }
+}
+
+function countRooms(buildings) {
+  let n = 0
+  ;(buildings || []).forEach(function (b) { n += (b.rooms || []).length })
+  return n
+}
+
+// 采集器也可以直接推原始 HTML，由服务器解析（省得采集器重复实现解析逻辑）
+function pushRawHtml(weekStart, html) {
+  let parsed
+  try {
+    parsed = parseBoard(html)
+  } catch (e) {
+    return { ok: false, msg: '解析失败：' + e.message }
+  }
+  if (!parsed.days.length || !parsed.buildings.length) {
+    return { ok: false, msg: '页面里没有课室数据（可能教务系统改版了）' }
+  }
+  const data = {
+    weekStart: weekStartOf(weekStart) || weekStart,
+    weekEnd: parsed.days.length ? parsed.days[parsed.days.length - 1].date : '',
+    days: parsed.days,
+    buildings: parsed.buildings,
+    fetchedAt: Date.now(),
+    source: 'collector',
+    sourceMs: 0
+  }
+  cache.set(data.weekStart, { ts: Date.now(), data: data })
+  return { ok: true, msg: '已接收（原始 HTML）', weekStart: data.weekStart, roomCount: countRooms(data.buildings) }
+}
+
 // ========== 对外接口 ==========
 /**
  * 取某一周的课室占用情况
- * @param {string} dateStr 任意日期（内部会归一到所在周的周一）
- * @returns {Promise<{ok:boolean, code?:string, msg?:string, data?:object}>}
+ * 取数顺序（v8.11.1）：
+ *   ① 回调校园网采集器**现抓**（配了 KS_FETCH_BASE 时）—— 数据最新，符合「有人看时才现抓」
+ *   ② 内存缓存里有新鲜数据（采集器推的）→ 直接用
+ *   ③ 尝试自己抓（只有 Render 能出网时才成功）
+ *   ④ 内存缓存里有旧数据 → 标 stale 返回
+ *   ⑤ 都没有 → 抛 UNREACHABLE
  */
 function getOccupancy(dateStr) {
   const start = weekStartOf(dateStr) || weekStartOf(toDateStr(new Date()))
-  const hit = cache.get(start)
   const now = Date.now()
-  if (hit && (now - hit.ts) < KS_CACHE_TTL_MS) {
-    return Promise.resolve({ ok: true, data: hit.data, cached: true, fetchedAt: hit.ts })
+  const hit = cache.get(start)
+
+  // ① 有配置采集器 → 现抓（这是主路径）
+  if (KS_FETCH_BASE) {
+    if (inflight.has(start)) return inflight.get(start)
+    const p = fetchFromCollector(start).then(function (r) {
+      const data = {
+        weekStart: start,
+        weekEnd: r.data.days.length ? r.data.days[r.data.days.length - 1].date : '',
+        days: r.data.days,
+        buildings: r.data.buildings,
+        fetchedAt: r.data.fetchedAt || Date.now(),
+        source: 'collector',
+        sourceMs: r.ms
+      }
+      cache.set(start, { ts: Date.now(), data: data })
+      return { ok: true, data: data, cached: false, fetchedAt: data.fetchedAt, source: 'collector' }
+    }).catch(function (err) {
+      // 采集器挂了 → 回落到缓存 / 自己抓
+      console.warn('[ks-board] 采集器回调失败：' + err.message)
+      // 关键：先把 inflight 里的自己删掉，再调回落。
+      // 否则回落函数里的去重检查会等自己 → 死锁；
+      // 而且外层 finally 也会把回落刚建的那条记录误删（并发去重失效）。
+      inflight.delete(start)
+      return fallbackOccupancy(start, hit, now, err)
+    }).finally(function () {
+      inflight.delete(start)
+    })
+    inflight.set(start, p)
+    return p
   }
-  // 单飞：同一周并发请求只抓一次
+
+  // ② 没配置采集器 → 走缓存 / 自己抓
+  if (hit && (now - hit.ts) < KS_FRESH_MS) {
+    return Promise.resolve({
+      ok: true,
+      data: hit.data,
+      cached: true,
+      fetchedAt: hit.data.fetchedAt,
+      source: hit.data.source || 'collector'
+    })
+  }
+  return fallbackOccupancy(start, hit, now, null)
+}
+
+// 回落逻辑：自己抓 → 旧缓存 → 报错
+function fallbackOccupancy(start, hit, now, collectorErr) {
   if (inflight.has(start)) return inflight.get(start)
 
   const p = fetchBoard(start).then(function (r) {
@@ -290,16 +458,31 @@ function getOccupancy(dateStr) {
       days: parsed.days,
       buildings: parsed.buildings,
       fetchedAt: Date.now(),
+      source: 'direct',
       sourceMs: r.ms
     }
     cache.set(start, { ts: Date.now(), data: data })
-    return { ok: true, data: data, cached: false, fetchedAt: data.fetchedAt }
+    return { ok: true, data: data, cached: false, fetchedAt: data.fetchedAt, source: 'direct' }
   }).catch(function (err) {
-    // 连不上（超时 / DNS / 连接拒绝）→ 判定为「教务系统不可达」
+    // 抓不到 → 回落到旧缓存
+    const stale = cache.get(start)
+    if (stale && (now - stale.ts) < KS_MAX_AGE_MS) {
+      return {
+        ok: true,
+        data: stale.data,
+        cached: true,
+        fetchedAt: stale.data.fetchedAt,
+        source: 'stale',
+        stale: true,
+        staleMinutes: Math.round((now - stale.ts) / 60000)
+      }
+    }
     const netCodes = ['ETIMEDOUT', 'ESOCKETTIMEDOUT', 'ECONNREFUSED', 'ECONNRESET', 'EHOSTUNREACH', 'ENETUNREACH', 'EAI_AGAIN']
     const isNet = netCodes.indexOf(err.code || '') !== -1 || /超时|timeout|socket hang up|EAI_AGAIN/i.test(err.message || '')
     const e = new Error(err.message)
     e.code = err.code === 'PARSE_FAILED' ? 'PARSE_FAILED' : (isNet ? 'UNREACHABLE' : 'FETCH_FAILED')
+    // 采集器也失败时，把原因一并带出去，方便前端判断
+    if (collectorErr) e.collectorError = collectorErr.message
     throw e
   }).finally(function () {
     inflight.delete(start)
@@ -314,15 +497,25 @@ function clearCache() {
   inflight.clear()
 }
 
+// 采集器推送鉴权：没有配 token 就允许（内网自用场景），配了就必须带对
+function checkPushToken(token) {
+  if (!KS_PUSH_TOKEN) return true
+  return String(token || '') === KS_PUSH_TOKEN
+}
+
 module.exports = {
   getOccupancy,
+  pushFromCollector,
+  pushRawHtml,
   clearCache,
-  // 导出内部函数给测试用
+  checkPushToken,
+  countRooms,
   _internal: {
     parseBoard: parseBoard,
     parseHeaderDates: parseHeaderDates,
     weekStartOf: weekStartOf,
     nextWeekStart: nextWeekStart,
-    fetchBoard: fetchBoard
+    fetchBoard: fetchBoard,
+    parseTagList: parseTagList
   }
 }

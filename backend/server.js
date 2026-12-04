@@ -472,7 +472,7 @@ app.get('/api/health', (req, res) => {
   res.json({
     ok: true,
     time: new Date().toISOString(),
-    version: 'v8.11.0',
+    version: 'v8.11.1',
     db: dbClient ? 'mongo' : (useFileFallback ? 'file' : 'connecting'),
     uptime: Math.round(process.uptime())
   })
@@ -5136,7 +5136,12 @@ app.get('/api/ks/rooms', async (req, res) => {
         filteredCount: filtered.length
       },
       fetchedAt: data.fetchedAt,
-      cached: !!result.cached
+      cached: !!result.cached,
+      // v8.11.1：数据来源。collector = 校园网采集器推送；direct = Render 自己抓的；
+      //            stale = 用的旧缓存（采集器可能停了）
+      source: result.source || data.source || 'unknown',
+      stale: !!result.stale,
+      staleMinutes: result.staleMinutes || 0
     })
   } catch (e) {
     console.error('[ks/rooms] error:', e.code || '', e.message)
@@ -5148,6 +5153,43 @@ app.get('/api/ks/rooms', async (req, res) => {
         ? '课室看板数据格式有变化，暂时无法读取'
         : '课室数据获取失败，请稍后重试')
     res.json({ ok: false, code: code, msg: msg })
+  }
+})
+
+// ========== 采集器推送接口（v8.11.1） ==========
+// 为什么需要这个：教务系统属于中国教育和科研网（CERNET），Render 在境外访问不到，
+// 浏览器/小程序端又受 CORS 和域名白名单限制不能直连。
+// 所以由一台**校园网内**的机器定时抓取后推送到这里，网页端和小程序端照常读。
+//
+// POST /api/ks/push
+//   body: { weekStart, days, buildings }   —— 已解析的结构
+//   或:   { weekStart, html }              —— 原始 HTML（服务器来解析）
+//   header: X-KS-Push-Token（若服务端配了 KS_PUSH_TOKEN 则必须带对）
+app.post('/api/ks/push', async (req, res) => {
+  try {
+    const token = req.headers['x-ks-push-token'] || (req.body && req.body.token) || ''
+    if (!ksBoard.checkPushToken(token)) {
+      return res.status(401).json({ ok: false, msg: '推送密钥不正确' })
+    }
+    const body = req.body || {}
+    const weekStart = String(body.weekStart || '').trim()
+    if (!weekStart) return res.status(400).json({ ok: false, msg: '缺少 weekStart' })
+
+    // 方式 ①：推原始 HTML（推荐 —— 解析逻辑只维护一份，在服务器端）
+    if (body.html) {
+      const r = ksBoard.pushRawHtml(weekStart, String(body.html))
+      if (!r.ok) return res.status(400).json(r)
+      console.log('[ks/push] 已接收原始 HTML:', weekStart, r.roomCount, '个课室')
+      return res.json(r)
+    }
+    // 方式 ②：推已解析的 JSON
+    const r = ksBoard.pushFromCollector(body)
+    if (!r.ok) return res.status(400).json(r)
+    console.log('[ks/push] 已接收 JSON:', weekStart, r.roomCount, '个课室')
+    res.json(r)
+  } catch (e) {
+    console.error('[ks/push] error:', e)
+    res.status(500).json({ ok: false, msg: '服务器错误' })
   }
 })
 

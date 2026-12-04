@@ -1833,7 +1833,7 @@ body {
       </div>
 
       <div class="sidebar-footer">
-        <div class="sidebar-version">v7.0</div>
+        <div class="sidebar-version">v8.11.1</div>
         <div class="sidebar-school">中山大学岭南学院</div>
       </div>
     </nav>
@@ -6437,8 +6437,11 @@ function ksErrorHtml(data) {
   const msg = (data && data.msg) || '课室数据获取失败';
   let title, tip;
   if (code === 'UNREACHABLE') {
-    title = '暂时连不上学院教务系统';
-    tip = '这通常是教务系统临时不可用，或服务端到教务系统的网络不通。<br>课室数据来自学院教务系统，需要稍后重试。';
+    title = '暂时读不到课室占用数据';
+    tip = '课室占用数据来自学院教务系统（只在校内网可访问），需要一台<b>在校园网内</b>的采集器来读取。<br>'
+        + '如果你的电脑现在就在校园网，可以运行项目里的采集器（<code>tools/ks-collector</code>），'
+        + '它会把数据提供给本系统。<br>'
+        + '详细配置见 AGENTS.md 的 v8.11.1 章节。';
   } else if (code === 'PARSE_FAILED') {
     title = '课室数据格式有变化';
     tip = '教务系统的课室看板可能改版了，暂时无法读取。<br>请把这个提示截图发给我，我来适配。';
@@ -6446,9 +6449,10 @@ function ksErrorHtml(data) {
     title = '课室数据获取失败';
     tip = '请稍后重试。如果一直失败，请截图发给我。';
   }
-  return '<div style="max-width:560px;margin:20px auto;padding:28px 24px;background:#fffaf0;border:2px solid #e8c88a;border-radius:12px;text-align:left">' +
+  return '<div style="max-width:620px;margin:20px auto;padding:28px 24px;background:#fffaf0;border:2px solid #e8c88a;border-radius:12px;text-align:left">' +
     '<h3 style="margin:0 0 12px;color:#b8860b;font-size:17px">' + escapeHtml(title) + '</h3>' +
-    '<p style="font-size:14px;color:#555;line-height:1.8;margin:0 0 14px">' + tip + '</p>' +
+    '<p style="font-size:14px;color:#555;line-height:1.8;margin:0 0 10px">' + tip + '</p>' +
+    '<p style="font-size:12px;color:#999;margin:0 0 14px">技术信息：' + escapeHtml(msg) + '</p>' +
     '<button class="quick-btn quick-btn-primary" onclick="loadKsRooms()">重新加载</button>' +
   '</div>';
 }

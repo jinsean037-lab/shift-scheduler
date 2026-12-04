@@ -1799,3 +1799,82 @@ WXML 只做简单绑定 —— 嵌套三元在 WXML 里极易写错括号，且�
 - **网页端登录态要在页面脚本执行前写进 localStorage** —— 页面在 `<head>` 之后立刻读 `userName`，
   注入点必须放在 `<head>` 里，而不是 `</html>` 之前
 
+
+## v8.11.1 — 课室看板改为「校园网采集器」供数（Render 抓不到教务系统）
+
+### ① 根因：不是配置问题，是网络位置问题
+
+- 线上实测 `GET /api/ks/rooms` 返回 `{"ok":false,"code":"UNREACHABLE"}`，耗时 25.8 秒
+- 同一台机器（校园网内）直接抓：正常，len=446328
+- `202.116.92.49` 属于**中国教育和科研网（CERNET）**，Render 机房在境外，物理上访问不到
+- 教务系统响应头**没有** `Access-Control-Allow-Origin`、**没有** `X-Frame-Options`（允许 iframe，但 HTTPS 页嵌 HTTP 属混合内容会被拦）
+
+### ② 为什么「成员用自己的手机现抓」这条路走不通
+
+| 端 | 限制 | 结论 |
+|---|---|---|
+| 网页端 | 教务系统无 CORS 头，`fetch` 被浏览器拦；iframe 又是 HTTPS 嵌 HTTP 混合内容 | 无法直连 |
+| 小程序端 | `wx.request` 只能请求**已备案的 https 域名**，不能用 IP；`web-view` 的业务域名要 ICP 备案，`.onrender.com` 备不了案 | 无法直连 |
+
+所以最终架构改为：**校园网内跑一台采集器 → 服务端回调它取数 → 两端照常读 `/api/ks/rooms`**。
+用户「有人看时才现抓」的诉求保留在采集器的**被调用现抓**模式里。
+
+### ③ 新增：`tools/ks-collector/`（校园网采集器，双模式）
+
+- **模式一：被调用现抓（主）** —— 采集器起 HTTP 服务，`GET /fetch?starttime=YYYY-MM-DD` 当场抓一次返回；
+  `GET /health` 健康检查；接口带 `X-KS-Token` 鉴权（`KS_COLLECTOR_TOKEN`）
+- **模式二：主动推送（备）** —— `--push` 每 N 分钟 `POST /api/ks/push`，可推原始 HTML 也可推已解析 JSON
+- `--once` 只抓一次（测试用），`--interval=` 设推送间隔
+- 采集器**推原始 HTML 由服务器解析**，解析逻辑只维护一份，避免两边不一致
+- `collector-task.bat`：Windows 计划任务脚本
+- `README.md`：完整部署说明（为什么需要采集器、两种模式、快速开始、Render 环境变量表、常见问题）
+
+### ④ `backend/ks-board.js` 重写：取数顺序
+
+1. 回调采集器现抓（`KS_FETCH_BASE` 配了就走这条）
+2. 新鲜缓存
+3. Render 自己直抓（保留作降级，万一以后能出网/迁国内云就不用改代码）
+4. 旧缓存（标 `stale` + `staleMinutes`）
+5. 抛 `UNREACHABLE`
+
+响应新增字段：`source`（`collector` / `direct` / `stale`）、`stale`、`staleMinutes`。
+
+### ⑤ 新增路由 `POST /api/ks/push`
+
+- 鉴权头 `X-KS-Push-Token`，比对环境变量 `KS_PUSH_TOKEN`
+- 支持 `html`（原始 HTML，服务端解析）或 `data`（已解析 JSON）两种载荷
+
+### ⑥ Render 环境变量
+
+| 变量 | 值 | 说明 |
+|---|---|---|
+| `KS_FETCH_BASE` | 采集器公网地址（不带结尾斜杠） | 配了就回调采集器现抓 |
+| `KS_FETCH_TOKEN` | 与采集器 `KS_COLLECTOR_TOKEN` 一致 | 鉴权 |
+| `KS_PUSH_TOKEN` | 推送密钥 | 仅主动推送模式需要 |
+| `KS_FRESH_MS` | 默认 30 分钟 | 缓存新鲜期 |
+| `KS_MAX_AGE_MS` | 默认 12 小时 | 超过就不用旧缓存 |
+
+### ⑦ 本轮修掉的坑
+
+1. **解析整体错位一格** —— 课室名那一格也带 `style="position: relative;"`，只按 style 匹配会把它当成第一个时段格。
+   修法：要求格子里必须有 `class="jxxm_div"`。交叉核对 5 个课室 × 21 格与原始 HTML 完全一致
+2. **一个格子多种事项类型**（本科 + 博士）—— 新增 `parseTagList()` 拆成 `types` 数组
+3. **死锁** —— `getOccupancy` 里采集器失败的 catch 调 `fallbackOccupancy`，后者检查 `inflight.has(start)` 会**等自己** → 永久挂起。
+   修法：catch 里先 `inflight.delete(start)` 再调回落
+4. **`verify_ks_board.js` 依赖已删除的 `ks_probe.html`** —— 改成自动抓取并缓存 `_ks_fixture.html`
+5. **`verify_ks_mp_logic.js` 提取器不认 `function` 声明和 Page 对象方法** —— 三种声明位置都支持
+6. **`verify_ks_static.js` 误报「/api/ks/rooms 返回原始 HTML」** —— 原来按固定 3000 字符截取路由，
+   把后面 `/api/ks/push` 里读 `req.body` 的代码圈进来了。修法：按**路由边界**截取（到下一个 `app.get(` / `app.post(` 为止）
+
+### ⑧ 本轮新增/修改的测试
+
+- `verify_ks_collector_link.js`：起模拟采集器 → 起后端（`KS_FETCH_BASE` 指向采集器）→ 验证
+  `/api/ks/rooms` 返回 `source="collector"`、59 个课室、耗时 971~1006ms；再杀掉采集器验证降级行为
+- `verify_ks_static.js` 扩展第 ⑦~⑩ 组：采集器文件齐全、`/fetch`+`/health` 接口、token 鉴权、解析一致性、
+  `KS_FETCH_BASE`、source 标记、**死锁防护断言**、前端提示提到「校园网」和 `ks-collector`、新增文件行尾
+
+### ⑨ 部署建议
+
+- 采集器要跑在**校园网内**的机器上（Render 到不了教务系统）
+- 用户机器通常没有公网 IP，用 **Cloudflare Tunnel** 之类内网穿透暴露成 HTTPS 地址
+- 这是**服务端到服务端**调用，**不需要 ICP 备案**（小程序端不直连教务系统，只读本系统自己的 `/api/ks/rooms`）

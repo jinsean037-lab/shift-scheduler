@@ -26,8 +26,8 @@ const PERIODS = ['上午', '下午', '晚上']
 function errorTextOf(code, msg) {
   if (code === 'UNREACHABLE') {
     return {
-      title: '暂时连不上学院教务系统',
-      detail: '课室占用数据来自学院教务系统，需要服务端能连上才能读取。请稍后重试；若长时间失败，请截图发给我。'
+      title: '暂时读不到课室占用数据',
+      detail: '课室占用数据来自学院教务系统（只在校内网可访问），需要一台在校园网内的采集器来读取。如果你的电脑现在就在校园网，可以运行项目里的采集器（tools/ks-collector），它会把数据提供给本系统。详细配置见 AGENTS.md 的 v8.11.1 章节。'
     }
   }
   if (code === 'PARSE_FAILED') {
