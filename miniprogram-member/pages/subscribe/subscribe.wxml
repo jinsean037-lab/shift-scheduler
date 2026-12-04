@@ -4,6 +4,19 @@
     <view class="subtitle">微信订阅消息需要成员主动授权</view>
   </view>
 
+  <!-- v8.10.8：微信「总是保持以上选择」状态说明 -->
+  <view class="card">
+    <view class="title">提醒能否长期收到</view>
+    <view class="muted always-hint">{{alwaysHint}}</view>
+    <view class="always-state">
+      <view class="always-item" wx:for="{{alwaysState}}" wx:key="*this">
+        <text class="always-name">{{item === 'missedCheckin' ? '签到提醒' : (item === 'missedCheckout' ? '签退提醒' : (item === 'shiftSwap' ? '换班申请提醒' : '替班通知')))}}</text>
+        <text class="always-badge {{item === 'accept' ? 'ok' : 'bad'}}">{{item === 'accept' ? '已保持 · 自动补额度' : '已被拒绝'}}</text>
+      </view>
+    </view>
+    <button class="btn secondary subscribe-btn" bindtap="openWechatSetting">打开微信订阅消息设置</button>
+  </view>
+
   <view class="card">
     <view class="list-item row">
       <view>

@@ -1,4 +1,5 @@
 const { request, requireUser, toast } = require('../../utils/api')
+const subscribe = require('../../utils/subscribe')
 
 Page({
   data: {
@@ -10,10 +11,18 @@ Page({
     },
     saving: false,
     requestingKey: '',
-    subscribeResult: {}
+    subscribeResult: {},
+    // v8.10.8：微信「总是保持」状态
+    alwaysState: {},          // { missedCheckin: 'accept' | 'reject' | 'ban' }
+    alwaysHint: ''            // 页面顶部的一句话说明
   },
   onLoad() {
     this.loadSettings()
+    this.loadAlwaysState()
+  },
+  onShow() {
+    // 从微信设置页返回时状态可能变了，回来刷新一下
+    this.loadAlwaysState()
   },
   async loadSettings() {
     const user = requireUser()
@@ -24,6 +33,24 @@ Page({
     } catch (e) {
       toast(e.message || '加载失败')
     }
+  },
+  // v8.10.8：读「总是保持」状态并生成说明文案
+  async loadAlwaysState() {
+    const cache = await subscribe.refreshAlwaysState()
+    const byKey = (cache && cache.byKey) || {}
+    const state = {}
+    Object.keys(byKey).forEach(function (key) { state[key] = byKey[key] })
+    const acceptKeys = Object.keys(state).filter(function (k) { return state[k] === 'accept' })
+    const rejectKeys = Object.keys(state).filter(function (k) { return state[k] === 'reject' || state[k] === 'ban' })
+    let hint = ''
+    if (acceptKeys.length) {
+      hint = '已开启「总是保持以上选择」：之后每次打卡系统会自动补上提醒额度，到点照样能收到通知，也不会再弹窗。'
+    } else if (rejectKeys.length) {
+      hint = '你之前在微信里拒绝过这类消息，授权面板不会再弹出。请到「微信 → 我 → 设置 → 通知管理 → 订阅消息」里重新打开。'
+    } else {
+      hint = '微信一次性订阅的额度用一次少一次。授权时勾选左下角「总是保持以上选择，不再询问」，之后每次打卡会自动补额度，提醒就能长期送达。'
+    }
+    this.setData({ alwaysState: state, alwaysHint: hint })
   },
   onSwitch(e) {
     const key = e.currentTarget.dataset.key
@@ -54,14 +81,31 @@ Page({
       this.setData({
         subscribeResult: Object.assign({}, this.data.subscribeResult, result)
       })
+      // v8.10.8：记录授权结果，用户可能刚勾了「总是保持」
+      subscribe.applySubscribeResult(result)
       await this.save()
-      wx.showModal({
-        title: result[templateId] === 'accept' ? '消息订阅成功' : '订阅授权已保存',
-        content: result[templateId] === 'accept'
-          ? '你已开启该项提醒，后续系统会按设置发送通知。'
-          : '该项提醒未授权成功，系统已保存当前设置。',
-        showCancel: false
-      })
+      const r = result[templateId]
+      if (r === 'accept') {
+        wx.showModal({
+          title: '订阅成功',
+          content: '建议在微信弹窗左下角勾选「总是保持以上选择，不再询问」。\n勾选后每次打卡系统会自动补上提醒额度，到点照样能收到通知，也不会再弹窗打扰你。',
+          confirmText: '知道了',
+          showCancel: false
+        })
+      } else if (r === 'ban') {
+        wx.showModal({
+          title: '订阅已被关闭',
+          content: '请到「微信 → 我 → 设置 → 通知管理 → 订阅消息」里重新打开这项通知。',
+          showCancel: false
+        })
+      } else {
+        wx.showModal({
+          title: '未同意本次订阅',
+          content: '这次不会推送提醒。你也可以勾选左下角「总是保持以上选择，不再询问」，之后系统就能长期自动补额度。',
+          showCancel: false
+        })
+      }
+      this.loadAlwaysState()
     } catch (e) {
       const msg = e && (e.errMsg || e.message)
       wx.showModal({
@@ -72,6 +116,17 @@ Page({
     } finally {
       this.setData({ requestingKey: '' })
     }
+  },
+  // v8.10.8：打开微信的订阅消息设置页（用户拒绝过时用得上）
+  openWechatSetting() {
+    wx.openSetting({
+      success() {
+        toast('设置页已打开，改完记得回来刷新一下')
+      },
+      fail() {
+        toast('无法打开设置页，请手动到「微信 → 我 → 设置 → 通知管理」修改')
+      }
+    })
   },
   async save() {
     const user = requireUser()

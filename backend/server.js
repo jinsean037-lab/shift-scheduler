@@ -1135,6 +1135,8 @@ function normalizeWechatSubscriptionSettings(input, current = {}) {
     exchangeNotice: !!input.exchangeNotice,
     worktimeNotice: !!input.worktimeNotice,
     subscribeResult: input.subscribeResult && typeof input.subscribeResult === 'object' ? input.subscribeResult : {},
+    // v8.10.8：勾了「总是保持以上选择」的模板（额度会在打卡时自动补上）
+    alwaysAllow: current.alwaysAllow && typeof current.alwaysAllow === 'object' ? current.alwaysAllow : {},
     updatedAt: new Date().toISOString()
   }
 }
@@ -3480,7 +3482,7 @@ app.get('/api/member/wechat-subscription', async (req, res) => {
 
 app.put('/api/member/wechat-subscription', async (req, res) => {
   try {
-    const { name, settings, granted } = req.body || {}
+    const { name, settings, granted, alwaysAllow } = req.body || {}
     if (!name) return res.json({ ok: false, msg: '缺少姓名' })
     const store = await readStore()
     if (!store.members.includes(name)) return res.json({ ok: false, msg: '成员不存在' })
@@ -3488,6 +3490,17 @@ app.put('/api/member/wechat-subscription', async (req, res) => {
     if (!store.wechatSubscriptions) store.wechatSubscriptions = {}
     const current = store.wechatSubscriptions[name] || {}
     const clean = normalizeWechatSubscriptionSettings(input, current)
+    // v8.10.8：上报「已勾总是保持」的模板 —— 之后额度会在打卡时自动补上，
+    // 后端就不再提示这个人「需要重新授权」。
+    if (alwaysAllow && typeof alwaysAllow === 'object') {
+      const prev = clean.alwaysAllow || {}
+      const merged = {}
+      Object.keys(alwaysAllow).forEach(function (k) {
+        if (alwaysAllow[k]) merged[k] = true
+        else if (prev[k]) merged[k] = true
+      })
+      clean.alwaysAllow = merged
+    }
     store.wechatSubscriptions[name] = clean
     await writeStore({ wechatSubscriptions: store.wechatSubscriptions })
 
@@ -3511,7 +3524,7 @@ app.put('/api/member/wechat-subscription', async (req, res) => {
   }
 })
 
-// v8.10.7：成员端 —— 查「我的提醒还剩多少额度」
+// v8.10.8：成员端 —— 查「我的提醒还剩多少额度」
 // 背景：微信一次性订阅是「一次授权换一条消息」，授权额度用一次少一次。
 //      用户看到的「已开启」只是开关状态，不代表还有余额 —— 额度用尽时
 //      发送会返回 43101，提醒就发不出来了。
@@ -3538,6 +3551,11 @@ app.get('/api/member/wechat-reminder-state', async (req, res) => {
       missedCheckout: recentFails.some(function (l) { return l.type === 'missedCheckout' }),
       missedCheckin: recentFails.some(function (l) { return l.type === 'missedCheckin' })
     }
+    // v8.10.8：已勾「总是保持以上选择」的成员，额度会在打卡时自动补上，
+    // 不该再被提示「需要重新授权」—— 提示了也没用（面板不会弹），只会打扰人。
+    const always = sub.alwaysAllow || {}
+    if (always.missedCheckout) needReauth.missedCheckout = false
+    if (always.missedCheckin) needReauth.missedCheckin = false
     res.json({
       ok: true,
       name: name,
@@ -3547,6 +3565,7 @@ app.get('/api/member/wechat-reminder-state', async (req, res) => {
         missedCheckin: sub.missedCheckin !== false
       },
       needReauth: needReauth,
+      alwaysAllow: always,
       lastQuotaError: recentFails.length ? (recentFails[recentFails.length - 1].createdAt || '') : ''
     })
   } catch (e) {

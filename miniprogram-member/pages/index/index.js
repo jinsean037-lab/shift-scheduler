@@ -1,4 +1,5 @@
 const { request, requireUser, toast, slotLabel, getLocation, rateShift, deleteShiftRating, suppCheckout, reportOvertime } = require('../../utils/api')
+const subscribe = require('../../utils/subscribe')
 
 function currentUserName() {
   const u = requireUser()
@@ -94,7 +95,8 @@ Page({
     remindDesc: '',
     remindLoading: false,
     subSettings: {},              // 当前的微信提醒设置（missedCheckin / missedCheckout 等）
-    remindState: {}               // 服务端判定：哪些提醒的额度已用尽，需要重新授权
+    remindState: {},              // 服务端判定：哪些提醒的额度已用尽，需要重新授权
+    alwaysState: {}               // 微信「总是保持」状态：已勾选且允许的提醒项
   },
   onShow() {
     const user = requireUser()
@@ -108,6 +110,16 @@ Page({
     this.loadRating()
     this.loadSubSettings()
     this.loadRemindState()
+    this.loadAlwaysState()
+  },
+  // v8.10.8：读微信的「总是保持」状态
+  // 已勾选且允许 → 之后每次打卡都能静默补额度，提醒长期可用且不打扰用户
+  async loadAlwaysState() {
+    const cache = await subscribe.refreshAlwaysState()
+    const state = {}
+    const byKey = (cache && cache.byKey) || {}
+    Object.keys(byKey).forEach(function (key) { state[key] = byKey[key] })
+    this.setData({ alwaysState: state })
   },
   onPullDownRefresh() {
     this.loadToday().finally(() => wx.stopPullDownRefresh())
@@ -469,13 +481,16 @@ Page({
     }
   },
   // 打卡成功后询问
-  // v8.10.7 规则（用户要求：已开启了提醒就不要反复弹）：
-  //   ① 服务端说这个提醒额度已用尽 → 必须提示重新授权（否则提醒就彻底停了）
-  //   ② 从来没开启过这个提醒（服务端 enabled=false）→ 提示一次让他开启
-  //   ③ 其余情况（已开启且额度充足）→ 绝对不弹
+  // v8.10.8 规则（在 v8.10.7 基础上加了「总是保持」这一档）：
+  //   ① 已勾「总是保持以上选择」→ 额度会在打卡时自动补上，永远不用再问 → 不弹
+  //   ② 服务端说额度已用尽且没勾「总是保持」→ 必须提示重新授权（否则提醒就停了）
+  //   ③ 从来没开启过这个提醒 → 提示一次让他开启
+  //   ④ 其余情况（已开启且额度充足）→ 绝对不弹
   askRemind(key) {
     const meta = this.REMIND_META[key]
     if (!meta) return
+    // ① 已勾「总是保持」→ 静默补额度机制在跑，不打扰
+    if ((this.data.alwaysState || {})[key] === 'accept') return
     const declinedKey = 'remindDeclined_' + key
     try {
       if (wx.getStorageSync(declinedKey) === todayStr()) return
@@ -484,9 +499,9 @@ Page({
     const sub = this.data.subSettings || {}
     const needReauth = state[key] === true
     const everEnabled = sub[key] !== false
-    // ③ 已开启 + 额度充足 → 不打扰
+    // ④ 已开启 + 额度充足 → 不打扰
     if (!needReauth && everEnabled) return
-    // ① 需要重新授权 → 换个说法，让用户知道为什么要点
+    // ② 需要重新授权 → 换个说法，让用户知道为什么要点
     const title = needReauth ? meta.titleReauth : meta.title
     const desc = needReauth ? meta.descReauth : meta.desc
     this.setData({
@@ -533,10 +548,19 @@ Page({
       tmplIds: [templateId],
       success: (res) => {
         this.setData({ remindVisible: false, remindKey: '', remindLoading: false })
+        // v8.10.8：把授权结果记进本地缓存（用户可能刚勾了「总是保持」）
+        subscribe.applySubscribeResult(res)
         const r = res[templateId]
         if (r === 'accept') {
           this.saveSubSetting(key, true, res, [key])
-          toast('提醒已开启，到点会微信通知你', 'success')
+          // 引导用户勾「总是保持以上选择，不再询问」—— 勾了之后系统每次打卡都会
+          // 自动补额度，提醒能长期送达且不再打扰。这是解决「额度用一次少一次」的关键。
+          wx.showModal({
+            title: '提醒已开启',
+            content: '建议在微信弹窗左下角勾选「总是保持以上选择，不再询问」。\n勾选后每次打卡系统会自动补上提醒额度，到点照样能收到通知，也不会再弹窗打扰你。',
+            confirmText: '知道了',
+            showCancel: false
+          })
         } else if (r === 'ban') {
           // 被「禁止」= 用户在微信里关了这类消息，关掉服务端开关
           this.saveSubSetting(key, false, res)
@@ -575,9 +599,15 @@ Page({
       const merged = Object.assign({}, base)
       if (on !== null && on !== undefined) merged[key] = on
       merged.subscribeResult = Object.assign({}, base.subscribeResult || {}, subscribeResult || {})
+      // v8.10.8：把「已勾总是保持」的模板上报 —— 后端据此不再提示该成员重新授权
+      const alwaysAllow = Object.assign({}, base.alwaysAllow || {})
+      const always = this.data.alwaysState || {}
+      Object.keys(always).forEach(function (k) {
+        if (always[k] === 'accept') alwaysAllow[k] = true
+      })
       await request('/member/wechat-subscription', {
         method: 'PUT',
-        data: { name: user.name, settings: merged, granted: granted || [] }
+        data: { name: user.name, settings: merged, granted: granted || [], alwaysAllow: alwaysAllow }
       })
       if (on !== null && on !== undefined) {
         const next = Object.assign({}, this.data.subSettings || {})
@@ -612,13 +642,43 @@ Page({
   },
 
   // v8.0：大圆钮点击 —— 按当前状态决定签到还是签退
-  async onRoundTap() {
+  //
+  // v8.10.8：这里同时承担「静默补额度」的职责。
+  //   用户一旦在授权弹窗里勾了「总是保持以上选择，不再询问」，
+  //   之后每次调 wx.requestSubscribeMessage 都不再弹面板、默认按「允许」处理，
+  //   每调一次自动 +1 条额度 —— 于是提醒可以长期稳定送达，且完全不打扰用户。
+  //   补哪条额度：签到时补「签到提醒」（missedCheckin），
+  //   签退时补「签退提醒」（missedCheckout）—— 1:1 刚好对上消耗。
+  //
+  // ⚠️ requestSubscribeMessage 必须在用户手势的同步调用栈里调用，
+  //    所以这里必须在任何 await 之前发起。
+  onRoundTap() {
     if (this.data.checkingIn || this.data.checkingOut) return
     const state = this.data.checkState
-    if (state === 'pending') return this.checkin()
-    if (state === 'in_progress') return this.checkout()
+    if (state === 'pending') {
+      this.topUpQuota('missedCheckin')
+      return this.checkin()
+    }
+    if (state === 'in_progress') {
+      this.topUpQuota('missedCheckout')
+      return this.checkout()
+    }
     if (state === 'completed') return toast('今天的打卡已经完成啦')
     toast('今天没有排班哦')
+  },
+
+  // 静默补一条订阅额度（只对已勾「总是保持」且允许的模板生效）
+  // 必须在用户手势的同步栈里调用 —— 不要加 await
+  topUpQuota(key) {
+    const self = this
+    subscribe.requestTopUp([key], function (accepted) {
+      if (!accepted.length) return
+      // 只有服务端说「额度用尽」时才需要通知后端清标记 —— 其余情况不必写库
+      const state = self.data.remindState || {}
+      if (state[key] === true) {
+        self.saveSubSetting(key, null, null, accepted)
+      }
+    })
   },
 
   async checkin() {

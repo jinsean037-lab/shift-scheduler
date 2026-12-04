@@ -13,3 +13,49 @@
   margin-top: 18rpx;
   line-height: 1.6;
 }
+
+/* ========== v8.10.8 微信「总是保持」状态 ========== */
+.always-hint {
+  line-height: 1.7;
+  margin-bottom: 16rpx;
+}
+
+.always-state {
+  margin-bottom: 8rpx;
+}
+
+.always-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+  padding: 14rpx 0;
+  border-bottom: 1rpx solid #f1f5f9;
+}
+
+.always-item:last-child {
+  border-bottom: none;
+}
+
+.always-name {
+  font-size: 26rpx;
+  color: #374151;
+  font-weight: 600;
+}
+
+.always-badge {
+  font-size: 22rpx;
+  font-weight: 700;
+  padding: 6rpx 14rpx;
+  border-radius: 999rpx;
+}
+
+.always-badge.ok {
+  background: #ecfdf5;
+  color: #15803d;
+}
+
+.always-badge.bad {
+  background: #fef2f2;
+  color: #b91c1c;
+}

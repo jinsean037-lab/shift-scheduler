@@ -1361,3 +1361,95 @@ v8.10.7 的做法：**平时绝不打扰，额度真的用尽了才提示重新�
 - `verify_v8107.js`：① 窗口边界（提前 6 分钟不发、延后 15 分钟停）② 43101 识别与 needReauth 判定
   ③ granted 清标记 ④ 小程序端「已开启就不弹」判定
 - `verify_v8106.js` 第 ③ 组重写：覆盖「已开启不弹 / 额度用尽弹 / 从未开启弹 / granted 回传 / reject 不改开关」
+
+
+## v8.10.8 — 「总是保持以上选择」→ 静默补额度，提醒长期可用
+
+用户问：微信提醒能不能一次授权之后一直发送？
+
+### 微信的规则（官方文档核实）
+
+订阅消息只有两类：
+
+| 类型 | 授权一次能发几条 | 谁能用 |
+|---|---|---|
+| 一次性订阅 | **1 条** | 所有人（当前用的就是这种） |
+| 长期订阅 | 多条，可一直发 | 仅政务民生、医疗、交通、金融、教育等特定类目，需资质审核 |
+
+一次性订阅「授权一次 = 一条额度，发完归零」，这就是 43101 的来源。
+
+### 关键机制：「总是保持以上选择，不再询问」
+
+微信官方文档「注意事项」原文：
+
+> 用户勾选 "总是保持以上选择，不再询问" 之后，下次订阅调用 wx.requestSubscribeMessage 不会弹窗，保持之前的选择，修改选择需要打开小程序设置进行修改。
+
+配合 `wx.getSetting({ withSubscriptions: true })` 能读出哪些模板被勾了这个选项：
+
+```js
+res.subscriptionsSetting.itemSettings[模板ID] = 'accept' | 'reject' | 'ban'
+```
+
+**只返回勾选过「总是保持」的模板**，没勾过的根本不在里面。
+
+勾选后每调一次 `wx.requestSubscribeMessage`，就自动 +1 条额度（默认按「允许」处理）。
+**效果上等于「一次勾选，长期可用」** —— 不用长期订阅模板也能一劳永逸。
+
+### 实现（v8.10.8）
+
+**新增 `miniprogram-member/utils/subscribe.js`**：
+
+- `refreshAlwaysState()` —— 读 `wx.getSetting({withSubscriptions:true})`，缓存到内存 + storage
+- `getAlwaysStatus(key)` / `isAlwaysAllowed(key)` —— 查某项是 accept / reject / ban
+- `requestTopUp(keys, onDone)` —— **同步**调用 `wx.requestSubscribeMessage` 补额度
+  - 只对 `accept` 的模板补 —— 其余模板调用会弹系统面板打断用户
+- `applySubscribeResult(res)` —— 把授权结果并进缓存
+
+**三种状态分别怎么处理**：
+
+| 状态 | 含义 | 处理 |
+|---|---|---|
+| `accept` | 已勾且允许 | 打卡时静默补额度，不弹窗、不打扰 |
+| `reject` / `ban` | 已勾但拒绝 | 面板永不再现，引导去「微信 → 我 → 设置 → 通知管理」改 |
+| 缺失 | 从没勾过 | 调了会弹系统面板 → 不静默调；额度用尽时才弹自绘层提示 |
+
+**打卡页（`pages/index/index.js`）**：
+
+- `onRoundTap()` 拆成**非 async**：`wx.requestSubscribeMessage` 必须在用户手势的**同步调用栈**里调用，
+  原来的 `async` + `await` 链会丢手势上下文
+- 签到 tap → 补 `missedCheckin` 额度；签退 tap → 补 `missedCheckout` 额度
+  （1:1 刚好对上消耗：签到提醒消耗一条签到额度，签退提醒消耗一条签退额度）
+- `topUpQuota(key)` 只在服务端说「额度用尽」时才写库清标记
+- `askRemind` 增加第 ① 档：**已勾「总是保持」→ 永远不弹窗**
+- 授权成功后弹 `wx.showModal` 引导用户去勾「总是保持以上选择」
+  （文案明确说明勾了之后每次打卡自动补额度、到点照样收到、不再弹窗）
+
+**订阅设置页（`pages/subscribe/subscribe.js`）**：
+
+- 新增「提醒能否长期收到」卡片：展示各模板的「总是保持」状态
+- 一句话说明（已保持 / 被拒绝 / 从没勾过三种文案）
+- 新增「打开微信订阅消息设置」按钮（`wx.openSetting`），被拒绝时用
+- `onShow` 刷新状态 —— 从微信设置页返回后能立刻看到变化
+
+**后端（`backend/server.js`）**：
+
+- `normalizeWechatSubscriptionSettings` 保留 `alwaysAllow` 字段
+- `PUT /api/member/wechat-subscription` 支持 `alwaysAllow` 入参（小程序上报）
+- `GET /api/member/wechat-reminder-state`：`alwaysAllow` 里为 true 的模板，
+  `needReauth` 直接置 false —— **已勾「总是保持」的人不该再被提示重新授权**
+  （提示了也没用，面板不会弹，只会打扰人）
+
+### 关键约束
+
+- `wx.requestSubscribeMessage` **必须在用户手势的同步调用栈里调用**，不能放后台定时器
+  → 所以补额度只能挂在打卡按钮 / 授权按钮的 tap 上
+- 成员不打开小程序 → 额度补不上 → 提醒会停。这是微信一次性订阅的本质限制，
+  除非换长期订阅模板（教育类目在名单里，但需资质审核）
+- iOS 上若用户连续多次点「取消」，后续 tap 会静默拒绝 → `requestTopUp` 的 fail 分支要能兜住
+
+### 防回归
+
+- `verify_v8108.js`：① utils 读取状态与过滤逻辑（真跑一遍 getSetting mock）
+  ② 打卡 tap 静默补额度（签到补哪个、签退补哪个）
+  ③ 未勾「总是保持」时**不**调 requestSubscribeMessage（避免弹面板打扰）
+  ④ 后端 alwaysAllow 参与 needReauth 判定 ⑤ 订阅页展示与引导
