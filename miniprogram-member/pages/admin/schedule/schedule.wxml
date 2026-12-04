@@ -11,9 +11,15 @@
       <view class="ad-kv-value">{{startTimeText}}</view>
     </view>
     <view class="field">
-      <view class="label">选班开始时间</view>
-      <picker mode="datetime" value="{{startTimeDraft}}" bindchange="onStartTimeChange">
-        <view class="picker">{{startTimeDraft || '点击选择开始时间'}}</view>
+      <view class="label">选班开始日期</view>
+      <picker mode="date" value="{{startDateDraft}}" bindchange="onStartDateChange">
+        <view class="picker">{{startDateDraft || '点击选择开始日期'}}</view>
+      </picker>
+    </view>
+    <view class="field">
+      <view class="label">选班开始时刻</view>
+      <picker mode="time" value="{{startClockDraft}}" bindchange="onStartClockChange">
+        <view class="picker">{{startClockDraft || '点击选择开始时刻'}}</view>
       </picker>
     </view>
     <view class="ad-btn-row">
@@ -144,8 +150,33 @@
         <view class="picker">{{scheduleEnd || '点击选择结束日期'}}</view>
       </picker>
     </view>
-    <view class="ad-tip">确认后成员不能再选班，如需重开新一轮请联系网页端管理员重置。</view>
+    <view class="ad-tip">确认后成员不能再选班；需要重开新一轮，请用下面的「开启新一轮排班」。</view>
     <button class="btn btn-main ad-btn" loading="{{saving}}" bindtap="confirmSchedule">确认排班生效</button>
+  </view>
+
+  <!-- v8.10.5 开启新一轮排班 -->
+  <view class="card">
+    <view class="card-head">
+      <view class="card-title"><view class="card-bar"></view>开启新一轮排班</view>
+    </view>
+    <view class="card-desc">把当前排班归档到历史，并清空选班草稿与候补。成员之后可以重新选班。</view>
+    <button class="btn btn-ghost ad-btn" loading="{{saving}}" bindtap="startNewRound">开启新一轮排班</button>
+  </view>
+
+  <!-- v8.10.5 历史排班 -->
+  <view class="card">
+    <view class="card-head">
+      <view class="card-title"><view class="card-bar"></view>历史排班</view>
+      <view class="card-meta" wx:if="{{historyPeriods.length}}">{{historyPeriods.length}} 个周期</view>
+    </view>
+    <view class="card-desc">已归档的排班周期（只读）。</view>
+    <view wx:if="{{historyPeriods.length}}">
+      <view class="hist-row" wx:for="{{historyPeriods}}" wx:key="key">
+        <text class="hist-range">{{item.start}} ~ {{item.end}}</text>
+        <text class="hist-slots">{{item.slots}} 人次</text>
+      </view>
+    </view>
+    <view wx:else class="empty">暂无历史排班</view>
   </view>
   <nav-bar />
 </view>

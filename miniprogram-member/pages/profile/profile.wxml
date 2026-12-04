@@ -58,6 +58,59 @@
     <view class="arrow">›</view>
   </view>
 
+  <!-- v8.10.5 微信提醒诊断（仅管理员端可见）：成员说没收到提醒时看这里 -->
+  <view class="card wxdiag-card" wx:if="{{isAdminMode && wxDiag}}">
+    <view class="card-head">
+      <view class="card-title"><view class="card-bar"></view>微信提醒诊断</view>
+      <view class="card-meta">{{wxDiag.date}} {{wxDiag.weekday}}</view>
+    </view>
+    <view class="wxdiag-grid">
+      <view class="wxdiag-item">
+        <text class="wxdiag-k">AppID / Secret</text>
+        <text class="wxdiag-v {{wxDiag.appid && wxDiag.secret ? 'ok' : 'bad'}}">{{wxDiag.appid && wxDiag.secret ? '已配置' : '缺失'}}</text>
+      </view>
+      <view class="wxdiag-item">
+        <text class="wxdiag-k">提醒模板</text>
+        <text class="wxdiag-v {{wxDiag.tplCheckin && wxDiag.tplCheckout ? 'ok' : 'bad'}}">{{wxDiag.tplCheckin && wxDiag.tplCheckout ? '已配置' : '缺失'}}</text>
+      </view>
+      <view class="wxdiag-item">
+        <text class="wxdiag-k">排班周期</text>
+        <text class="wxdiag-v {{wxDiag.inPeriod ? 'ok' : 'bad'}}">{{wxDiag.inPeriod ? '进行中' : '未在周期内'}}</text>
+      </view>
+    </view>
+
+    <view class="wxdiag-sec" wx:if="{{wxDiag.today.length}}">
+      <view class="wxdiag-sec-title">今日值班</view>
+      <view class="wxdiag-row" wx:for="{{wxDiag.today}}" wx:key="slotId">
+        <text class="wxdiag-slot">{{item.start}}-{{item.end}}</text>
+        <text class="wxdiag-members">{{item.membersText || item.members.join('、')}}</text>
+      </view>
+    </view>
+
+    <view class="wxdiag-sec" wx:if="{{wxDiag.subs.length}}">
+      <view class="wxdiag-sec-title">微信绑定</view>
+      <view class="wxdiag-row" wx:for="{{wxDiag.subs}}" wx:key="name">
+        <text class="wxdiag-slot">{{item.name}}</text>
+        <text class="wxdiag-members {{item.bound ? 'ok' : 'bad'}}">{{item.bound ? '已绑定' : '未绑定'}}</text>
+      </view>
+    </view>
+
+    <view class="wxdiag-sec" wx:if="{{wxDiag.logs.length}}">
+      <view class="wxdiag-sec-title">最近发送记录</view>
+      <view class="wxdiag-row wxdiag-log" wx:for="{{wxDiag.logs}}" wx:key="key">
+        <text class="wxdiag-slot">{{item.time}}</text>
+        <text class="wxdiag-members">{{item.type}} · {{item.name}}</text>
+        <text class="wxdiag-members {{item.ok ? 'ok' : 'bad'}}">{{item.ok ? '已发送' : item.msg}}</text>
+      </view>
+    </view>
+    <view class="wxdiag-empty" wx:else>暂无发送记录</view>
+
+    <view class="ad-btn-row">
+      <button class="btn btn-ghost ad-btn" loading="{{wxDiagBusy}}" bindtap="sendTestReminder">发测试消息</button>
+      <button class="btn btn-ghost ad-btn" loading="{{wxDiagBusy}}" bindtap="resendReminder">重发今日提醒</button>
+    </view>
+  </view>
+
   <!-- v8.10.1 诊断信息：默认隐藏。长按顶部姓名或管理员端可见，排查问题时截这一块即可 -->
   <view class="card diag-card" wx:if="{{diagVisible}}">
     <view class="card-head">

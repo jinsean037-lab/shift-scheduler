@@ -1,4 +1,4 @@
-const { request, requireUser, toast, clearCache, getDiagLog, clearDiagLog } = require('../../utils/api')
+const { request, requireUser, toast, clearCache, getDiagLog, clearDiagLog, adminRequest } = require('../../utils/api')
 const tabbar = require('../../utils/tabbar')
 const version = require('../../utils/version')
 
@@ -22,11 +22,103 @@ Page({
     build: version.BUILD_TIME,
     git: version.GIT,
     diagVisible: false,
-    diagLog: []
+    diagLog: [],
+    // v8.10.5 微信提醒诊断（仅管理员端可见）
+    wxDiag: null,
+    wxDiagBusy: false
   },
   onShow() {
     this.loadProfile()
     this.loadDiag()
+    this.loadWxDiag()
+  },
+  // v8.10.5：拉取微信提醒诊断信息（配置 / 今日排班 / 订阅状态 / 发送日志）
+  loadWxDiag() {
+    if (tabbar.getMode() !== 'admin') {
+      this.setData({ wxDiag: null })
+      return Promise.resolve()
+    }
+    return adminRequest('/admin/wechat-reminder-status')
+      .then(function (res) {
+        if (res && res.ok) {
+          const logs = (res.logs || []).slice(0, 12).map(function (l) {
+            return {
+              key: (l.key || '') + (l.createdAt || ''),
+              time: l.createdAt ? String(l.createdAt).slice(5, 16).replace('T', ' ') : '',
+              name: l.name || '',
+              type: l.type === 'missedCheckout' ? '签退提醒' : (l.type === 'missedCheckin' ? '签到提醒' : (l.type || '')),
+              ok: !!l.ok,
+              msg: l.msg || ''
+            }
+          })
+          const subs = res.subscriptions || {}
+          const subList = Object.keys(subs).map(function (n) {
+            const s = subs[n] || {}
+            return { name: n, bound: !!s.bound, boundAt: s.boundAt || '' }
+          })
+          this.setData({
+            wxDiag: {
+              date: res.date || '',
+              weekday: res.weekday || '',
+              inPeriod: !!res.inPeriod,
+              period: (res.period && res.period.start) ? (String(res.period.start).slice(0, 10) + ' ~ ' + String(res.period.end || '').slice(0, 10)) : '未设置',
+              appid: !!(res.config && res.config.appid),
+              secret: !!(res.config && res.config.secret),
+              tplCheckin: !!(res.config && res.config.templates && res.config.templates.missedCheckin),
+              tplCheckout: !!(res.config && res.config.templates && res.config.templates.missedCheckout),
+              today: res.today || [],
+              subs: subList,
+              logs: logs
+            }
+          })
+        }
+      }.bind(this))
+      .catch(function () {
+        this.setData({ wxDiag: null })
+      }.bind(this))
+  },
+  // v8.10.5：给自己发一条测试消息，验证微信链路
+  sendTestReminder() {
+    const user = requireUser()
+    if (!user) return
+    this.setData({ wxDiagBusy: true })
+    adminRequest('/admin/wechat-reminder-test', {
+      method: 'POST',
+      data: { name: user.name, templateKey: 'missedCheckin' }
+    }).then(function (r) {
+      toast((r && r.msg) || '已发送', (r && r.ok) ? 'success' : 'none')
+      return this.loadWxDiag()
+    }.bind(this)).catch(function (e) {
+      toast((e && e.message) || '发送失败')
+    }.bind(this)).then(function () {
+      this.setData({ wxDiagBusy: false })
+    }.bind(this))
+  },
+  // v8.10.5：重发今天的签到提醒
+  resendReminder() {
+    const user = requireUser()
+    if (!user) return
+    wx.showModal({
+      title: '重发今日提醒',
+      content: '清除今天的提醒去重记录并立即重新检查一次，确定吗？',
+      confirmText: '重发',
+      cancelText: '取消',
+      success: function (res) {
+        if (!res.confirm) return
+        this.setData({ wxDiagBusy: true })
+        adminRequest('/admin/wechat-reminder-resend', {
+          method: 'POST',
+          data: { name: user.name }
+        }).then(function (r) {
+          toast((r && r.msg) || '已重发', 'success')
+          return this.loadWxDiag()
+        }.bind(this)).catch(function (e) {
+          toast((e && e.message) || '操作失败')
+        }.bind(this)).then(function () {
+          this.setData({ wxDiagBusy: false })
+        }.bind(this))
+      }.bind(this)
+    })
   },
   // v8.10.3：诊断面板默认对所有人隐藏。
   // 打开方式（二选一）：

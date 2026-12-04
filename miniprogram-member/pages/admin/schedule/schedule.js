@@ -48,7 +48,11 @@ Page({
     // 选班开启时间
     startTime: '',
     startTimeText: '未设置（成员随时可选班）',
-    startTimeDraft: '',
+    // v8.10.5：微信小程序的 picker 不支持 mode="datetime"（那是支付宝的写法），
+    //   用无效的 mode 会导致 picker 根本不弹出、点击毫无反应。
+    //   微信只有 mode="date" 和 mode="time"，所以拆成两个选择器。
+    startDateDraft: '',
+    startClockDraft: '',
     // 人数上限
     maxPerSlot: 1,
     maxPerSlotInput: '1',
@@ -69,6 +73,8 @@ Page({
     assignDayText: '暂无日期',
     assignSlotIndex: 0,
     assignSlotText: '暂无时段',
+    // 历史排班（已归档的周期，v8.10.5）
+    historyPeriods: [],
     // 候补名单
     waitlist: []
   },
@@ -136,6 +142,27 @@ Page({
       const scheduleEnd = cfg.scheduleEnd || ''
       const maxPerSlot = cfg.maxPerSlot || all.maxPerSlot || 1
 
+      // 历史排班（已归档的周期）
+      const rawPeriods = all.confirmedPeriods || []
+      const historyPeriods = rawPeriods.map(function (p) {
+        const s = p.schedule || {}
+        let slots = 0
+        Object.keys(s).forEach(function (day) {
+          const d = s[day]
+          if (d && typeof d === 'object') {
+            Object.keys(d).forEach(function (k) {
+              if (Array.isArray(d[k])) slots += d[k].length
+            })
+          }
+        })
+        return {
+          key: (p.start || '') + '_' + (p.end || ''),
+          start: p.start ? String(p.start).slice(0, 10) : '',
+          end: p.end ? String(p.end).slice(0, 10) : '',
+          slots: slots
+        }
+      }).reverse()
+
       const members = cfg.members || []
       const memberIndex = self.data.memberIndex < members.length ? self.data.memberIndex : 0
       const assignDayIndex = self.data.assignDayIndex < days.length ? self.data.assignDayIndex : 0
@@ -165,7 +192,9 @@ Page({
         maxPerSlotInput: String(maxPerSlot),
         startTime: startTime,
         startTimeText: startTime ? String(startTime).slice(0, 16).replace('T', ' ') : '未设置（成员随时可选班）',
-        startTimeDraft: startTime ? String(startTime).slice(0, 16).replace('T', ' ') : '',
+        startDateDraft: startTime ? String(startTime).slice(0, 10) : '',
+        startClockDraft: startTime ? String(startTime).slice(11, 16) : '',
+        historyPeriods: historyPeriods,
         confirmed: !!cfg.confirmed,
         scheduleStart: scheduleStart ? String(scheduleStart).slice(0, 10) : '',
         scheduleEnd: scheduleEnd ? String(scheduleEnd).slice(0, 10) : '',
@@ -186,15 +215,22 @@ Page({
   },
 
   // ========== 选班开启时间 ==========
-  onStartTimeChange(e) {
-    this.setData({ startTimeDraft: e.detail.value })
+  // v8.10.5：拆成「日期」+「时刻」两个选择器
+  //   微信小程序 picker 的 mode 只有 selector / multiSelector / time / date / region，
+  //   没有 datetime —— 用 mode="datetime" 会导致选择器不弹出、点击毫无反应。
+  onStartDateChange(e) {
+    this.setData({ startDateDraft: e.detail.value })
+  },
+  onStartClockChange(e) {
+    this.setData({ startClockDraft: e.detail.value })
   },
 
   saveStartTime() {
-    const draft = (this.data.startTimeDraft || '').trim()
-    if (!draft) return toast('请选择选班开始时间')
+    const date = (this.data.startDateDraft || '').trim()
+    const clock = (this.data.startClockDraft || '').trim()
+    if (!date) return toast('请选择选班开始日期')
+    const payload = date + 'T' + (clock || '00:00')
     const self = this
-    const payload = draft.replace(' ', 'T')
     this.setData({ saving: true })
     adminRequest('/admin/start-time', {
       method: 'POST',
@@ -437,6 +473,37 @@ Page({
           toast((r && r.msg) || '确认失败')
         }).catch(function (e) {
           toast((e && e.message) || '确认失败')
+        }).then(function () {
+          self.setData({ saving: false })
+        })
+      }
+    })
+  },
+
+  // ========== 开启新一轮排班（v8.10.5） ==========
+  // 对应网页端的「开始新一轮排班」：把当前排班归档到历史，然后清空草稿，
+  // 成员即可重新选班。之前小程序端没有这个入口，只能上网页端操作。
+  startNewRound() {
+    const self = this
+    wx.showModal({
+      title: '开启新一轮排班',
+      content: '将当前排班归档到历史，并清空选班草稿与候补。成员之后可以重新选班。确定继续吗？',
+      confirmText: '开启新一轮',
+      cancelText: '取消',
+      success: function (res) {
+        if (!res.confirm) return
+        self.setData({ saving: true })
+        adminRequest('/admin/schedule-archive', {
+          method: 'POST',
+          data: {}
+        }).then(function (r) {
+          if (r && r.ok) {
+            toast('已开启新一轮排班，成员可以重新选班了', 'success')
+            return self.loadAll()
+          }
+          toast((r && r.msg) || '操作失败')
+        }).catch(function (e) {
+          toast((e && e.message) || '操作失败')
         }).then(function () {
           self.setData({ saving: false })
         })

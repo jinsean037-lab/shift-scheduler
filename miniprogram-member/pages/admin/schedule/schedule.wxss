@@ -229,3 +229,24 @@
   margin: 0;
   padding: 0;
 }
+
+/* v8.10.5 历史排班 */
+.hist-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+  padding: 16rpx 0;
+  border-bottom: 1rpx solid #f1f5f9;
+  font-size: 24rpx;
+  color: #334155;
+}
+
+.hist-row:last-child {
+  border-bottom: none;
+}
+
+.hist-slots {
+  color: #94a3b8;
+  font-size: 22rpx;
+}

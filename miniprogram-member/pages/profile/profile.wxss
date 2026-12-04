@@ -120,3 +120,94 @@
   font-size: 22rpx;
   color: #94a3b8;
 }
+
+/* ========== 微信提醒诊断（v8.10.5） ========== */
+.wxdiag-card {
+  margin-bottom: 24rpx;
+}
+
+.wxdiag-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12rpx;
+  margin-bottom: 18rpx;
+}
+
+.wxdiag-item {
+  flex: 1;
+  min-width: 180rpx;
+  padding: 12rpx 16rpx;
+  border-radius: 12rpx;
+  background: #f8fafc;
+}
+
+.wxdiag-k {
+  display: block;
+  font-size: 20rpx;
+  color: #94a3b8;
+  margin-bottom: 4rpx;
+}
+
+.wxdiag-v {
+  font-size: 24rpx;
+  color: #334155;
+  font-weight: 600;
+}
+
+.wxdiag-v.ok {
+  color: #16a34a;
+}
+
+.wxdiag-v.bad {
+  color: #b91c1c;
+}
+
+.wxdiag-sec {
+  margin-bottom: 16rpx;
+}
+
+.wxdiag-sec-title {
+  font-size: 24rpx;
+  color: #334155;
+  font-weight: 600;
+  margin-bottom: 8rpx;
+}
+
+.wxdiag-row {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 12rpx;
+  padding: 10rpx 0;
+  border-bottom: 1rpx solid #f1f5f9;
+  font-size: 22rpx;
+  color: #64748b;
+}
+
+.wxdiag-slot {
+  color: #334155;
+  min-width: 110rpx;
+}
+
+.wxdiag-members {
+  flex: 1;
+  min-width: 0;
+  word-break: break-all;
+}
+
+.wxdiag-members.ok {
+  color: #16a34a;
+}
+
+.wxdiag-members.bad {
+  color: #b91c1c;
+}
+
+.wxdiag-log {
+  font-size: 20rpx;
+}
+
+.wxdiag-empty {
+  font-size: 22rpx;
+  color: #94a3b8;
+}

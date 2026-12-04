@@ -3593,8 +3593,19 @@ function formatWechatDateTime(dateStr, minuteOrHHMM) {
   return `${m[1]}年${Number(m[2])}月${Number(m[3])}日 ${hhmm}`
 }
 
+// 提醒窗口（v8.10.5 放宽）
+// 原来只有「班次开始后 10 分钟」这一个窗口，太窄：
+//   - 用户没绑定微信 / 授权用尽 → 那 10 分钟里发失败，就永远收不到了
+//   - Render 实例刚好重启（每次部署都会）→ 定时器重置，错过时间点不补发
+// 现在改成：班次开始前 15 分钟 ~ 开始后 30 分钟（45 分钟窗口），
+// 只要人还没签到，实例重启后醒过来仍有机会补发。
+const REMINDER_LEAD_MIN = 15
+const REMINDER_TAIL_MIN = 30
+// 同一 (日期,时段,类型,人) 失败最多重试几次，避免一直刷微信接口
+const REMINDER_MAX_RETRY = 5
+
 function isReminderWindow(nowMin, targetMin) {
-  return nowMin >= targetMin && nowMin < targetMin + 10
+  return nowMin >= targetMin - REMINDER_LEAD_MIN && nowMin < targetMin + REMINDER_TAIL_MIN
 }
 
 function reminderLogKey(date, slotId, type, name) {
@@ -3618,7 +3629,12 @@ function hasCheckoutForSlot(checkins, name, date, slotId) {
 async function recordAttendanceReminder(store, date, slotId, type, name, templateKey, data) {
   if (!store.wechatReminderLogs) store.wechatReminderLogs = []
   const key = reminderLogKey(date, slotId, type, name)
-  if (store.wechatReminderLogs.some(log => log.key === key)) return false
+  // v8.10.5：去重只看「有没有成功发过」
+  // 原来只要有同 key 的日志就跳过 —— 哪怕那次是失败（比如当时还没绑定微信），
+  // 也就等于「一次失败，终身不再提醒」。现在失败的允许重试，最多 REMINDER_MAX_RETRY 次。
+  const prev = store.wechatReminderLogs.filter(log => log.key === key)
+  if (prev.some(log => log.ok)) return false
+  if (prev.length >= REMINDER_MAX_RETRY) return false
   const result = await sendWechatSubscribeMessage(store, name, templateKey, 'pages/index/index', data)
   store.wechatReminderLogs.push({
     key,
@@ -3693,6 +3709,131 @@ function startAttendanceReminderScheduler() {
   setTimeout(tick, 5000)
   attendanceReminderTimer = setInterval(tick, 60 * 1000)
 }
+
+// ========== v8.10.5 微信提醒诊断（管理员） ==========
+// 背景：成员反馈「到点没收到签到提醒」，光看代码查不出原因
+//      （是没绑定 openid？授权用尽？还是模板没配？还是压根没触发？）
+// 这个接口把「配置 / 今天的排班 / 每个人的订阅状态 / 最近的发送日志」一次给全。
+app.get('/api/admin/wechat-reminder-status', requireAdmin, async (req, res) => {
+  try {
+    const store = await readStore()
+    const dateStr = getBeijingDateString()
+    const weekday = getScheduleWeekday(dateStr, store)
+    const slots = store.timeSlots || defaultStore().timeSlots
+
+    const today = []
+    if (weekday) {
+      slots.forEach(function (slot) {
+        const members = getEffectiveSlotMembers(store, dateStr, weekday, slot.id)
+        if (!members.length) return
+        const standard = SLOT_STANDARD_WINDOWS[slot.id] || null
+        today.push({
+          slotId: slot.id,
+          label: slot.label || slot.id,
+          members: members,
+          start: standard ? minutesToHHMM(standard.startMin) : '',
+          end: standard ? minutesToHHMM(standard.endMin) : '',
+          checkinWindow: standard
+            ? (minutesToHHMM(standard.startMin - REMINDER_LEAD_MIN) + ' ~ ' + minutesToHHMM(standard.startMin + REMINDER_TAIL_MIN))
+            : ''
+        })
+      })
+    }
+
+    const subscriptions = {}
+    const subs = store.wechatSubscriptions || {}
+    Object.keys(subs).forEach(function (name) {
+      const s = subs[name] || {}
+      subscriptions[name] = {
+        bound: !!s.openid,
+        openid: s.openid ? String(s.openid).slice(0, 10) + '…' : '',
+        boundAt: s.boundAt || '',
+        missedCheckin: s.missedCheckin !== false,
+        missedCheckout: s.missedCheckout !== false
+      }
+    })
+
+    res.json({
+      ok: true,
+      date: dateStr,
+      weekday: weekday || '',
+      inPeriod: isDateInSchedulePeriod(store, dateStr),
+      period: { start: store.scheduleStart || null, end: store.scheduleEnd || null },
+      confirmed: !!store.confirmed,
+      config: {
+        appid: !!process.env.WECHAT_MINI_APPID,
+        secret: !!process.env.WECHAT_MINI_SECRET,
+        miniprogramState: process.env.WECHAT_MINIPROGRAM_STATE || 'developer',
+        templates: {
+          missedCheckin: !!WECHAT_TEMPLATE_IDS.missedCheckin,
+          missedCheckout: !!WECHAT_TEMPLATE_IDS.missedCheckout,
+          shiftSwap: !!WECHAT_TEMPLATE_IDS.shiftSwap,
+          shiftSubstitute: !!WECHAT_TEMPLATE_IDS.shiftSubstitute
+        }
+      },
+      today: today,
+      subscriptions: subscriptions,
+      logs: (store.wechatReminderLogs || []).slice(-60).reverse()
+    })
+  } catch (e) {
+    console.error('[wechat-reminder-status]', e)
+    res.status(500).json({ ok: false, msg: '服务器错误' })
+  }
+})
+
+// 管理员：给自己（或指定成员）发一条测试消息，验证微信链路是否通
+app.post('/api/admin/wechat-reminder-test', requireAdmin, async (req, res) => {
+  try {
+    const body = req.body || {}
+    const name = body.name || ''
+    const templateKey = body.templateKey || 'missedCheckin'
+    if (!name) return res.json({ ok: false, msg: '缺少姓名' })
+    const store = await readStore()
+    if (!(store.members || []).includes(name)) return res.json({ ok: false, msg: '成员不存在' })
+    const now = new Date()
+    const nowMin = now.getHours() * 60 + now.getMinutes()
+    const data = {
+      name3: { value: truncateWechatValue(name, 10) },
+      time23: { value: formatWechatDateTime(getBeijingDateString(), nowMin) }
+    }
+    const result = await sendWechatSubscribeMessage(store, name, templateKey, 'pages/index/index', data)
+    res.json({
+      ok: !!result.ok,
+      msg: result.ok ? '测试消息已发送' : (result.msg || '发送失败'),
+      result: result.result || null
+    })
+  } catch (e) {
+    console.error('[wechat-reminder-test]', e)
+    res.status(500).json({ ok: false, msg: '服务器错误' })
+  }
+})
+
+// 管理员：重发今天的签到提醒（清掉去重记录后立即跑一次检查）
+app.post('/api/admin/wechat-reminder-resend', requireAdmin, async (req, res) => {
+  try {
+    const body = req.body || {}
+    const name = body.name || ''
+    const dateStr = getBeijingDateString()
+    const store = await readStore()
+    const before = (store.wechatReminderLogs || []).length
+    store.wechatReminderLogs = (store.wechatReminderLogs || []).filter(function (log) {
+      return !(log.name === name && log.date === dateStr)
+    })
+    await writeStore({ wechatReminderLogs: store.wechatReminderLogs })
+    await runAttendanceReminderTick(new Date())
+    const after = store.wechatReminderLogs || []
+    const fresh = after.slice(before)
+    res.json({
+      ok: true,
+      msg: '已重置今日提醒去重并立即执行一次检查',
+      removed: before - after.length,
+      newLogs: fresh
+    })
+  } catch (e) {
+    console.error('[wechat-reminder-resend]', e)
+    res.status(500).json({ ok: false, msg: '服务器错误' })
+  }
+})
 
 app.post('/api/member/wechat-bind', async (req, res) => {
   try {
