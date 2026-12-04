@@ -125,6 +125,7 @@ function defaultStore() {
     partnerMessages: [],
     suppCheckouts: [],
     memberEmails: {},
+    passwordResetRequests: [],   // v8.10.9 成员「忘记密码」重置申请
     memberProfiles: {},
     wechatSubscriptions: {},
     adminMembers: [],
@@ -635,8 +636,12 @@ app.post('/api/admin/schedule-archive', async (req, res) => {
     store.shiftSubstituteOverrides = []
     store.scheduleStart = null
     store.scheduleEnd = null
+    // v8.10.9：同时清掉「选班开始时间」限制。
+    // startTime 是针对上一轮排班设的开关；不清的话，新一轮仍然被锁着，
+    // 成员端 /member/select-status 返回 selectOpen=false，导航栏的「选班」入口就不出现。
+    store.startTime = null
     await writeStore(store)
-    res.json({ ok: true })
+    res.json({ ok: true, selectOpen: true, startTime: null })
   } catch (e) {
     console.error('archive error:', e)
     res.status(500).json({ ok: false, msg: '服务器错误' })
@@ -1859,15 +1864,49 @@ app.post('/api/admin/waitlist/approve', async (req, res) => {
 
 // ========== 密码管理 ==========
 
+// v8.10.9：防暴力破解 —— 同一个名字连续输错原密码会被暂时锁住。
+// （原密码是纯数字，接口又能区分「原密码错误」，不限制的话很容易被枚举）
+const PWD_FAIL_LIMIT = 10
+const PWD_FAIL_WINDOW_MS = 15 * 60 * 1000
+const pwdFailLog = new Map()
+function checkPwdFail(name) {
+  const rec = pwdFailLog.get(name)
+  if (!rec) return ''
+  if (Date.now() - rec.firstAt > PWD_FAIL_WINDOW_MS) { pwdFailLog.delete(name); return '' }
+  if (rec.count >= PWD_FAIL_LIMIT) return '原密码错误次数过多，请 15 分钟后再试'
+  return ''
+}
+function notePwdFail(name) {
+  const rec = pwdFailLog.get(name)
+  if (!rec || Date.now() - rec.firstAt > PWD_FAIL_WINDOW_MS) {
+    pwdFailLog.set(name, { count: 1, firstAt: Date.now() })
+    return
+  }
+  rec.count += 1
+}
+
 // 成员修改自己的密码
 app.post('/api/change-password', async (req, res) => {
   try {
     const { name, oldPassword, newPassword } = req.body
     if (!name || !oldPassword || !newPassword) return res.json({ ok: false, msg: '参数缺失' })
-    if (newPassword.length < 6) return res.json({ ok: false, msg: '新密码至少6位' })
+    // 姓名也要 trim：/api/login 比较密码时用的就是 trimmed 的姓名，两边必须一致
+    const who = String(name).trim()
+    // v8.10.9：密码按「去掉首尾空格」存储（登录时也是 trim 后比对的，两边必须一致）
+    const oldPwd = String(oldPassword).trim()
+    const newPwd = String(newPassword).trim()
+    if (newPwd.length < 6) return res.json({ ok: false, msg: '新密码至少6位' })
+    if (newPwd === oldPwd) return res.json({ ok: false, msg: '新密码不能与原密码相同' })
+    const locked = checkPwdFail(who)
+    if (locked) return res.json({ ok: false, msg: locked })
     const store = await readStore()
-    if (store.passwords[name] !== oldPassword) return res.json({ ok: false, msg: '原密码错误' })
-    store.passwords[name] = newPassword
+    if (!store.members.includes(who)) return res.json({ ok: false, msg: '成员不存在' })
+    if (store.passwords[who] !== oldPwd) {
+      notePwdFail(who)
+      return res.json({ ok: false, msg: '原密码错误' })
+    }
+    pwdFailLog.delete(who)
+    store.passwords[who] = newPwd
     await writeStore({ passwords: store.passwords })
     res.json({ ok: true, msg: '密码修改成功' })
   } catch (e) {
@@ -1932,21 +1971,97 @@ app.post('/api/admin/reset-password', async (req, res) => {
   try {
     const { name, newPassword } = req.body
     if (!name) return res.json({ ok: false, msg: '缺少姓名' })
-    if (!newPassword || newPassword.length < 6) return res.json({ ok: false, msg: '新密码至少6位' })
+    const who = String(name).trim()
+    const pwd = String(newPassword || '').trim()
+    if (!pwd || pwd.length < 6) return res.json({ ok: false, msg: '新密码至少6位' })
     const store = await readStore()
-    if (!store.members.includes(name)) return res.json({ ok: false, msg: '成员不存在' })
-    store.passwords[name] = newPassword
-    await writeStore({ passwords: store.passwords })
-    res.json({ ok: true, passwords: store.passwords, msg: `已重置 ${name} 的密码` })
+    if (!store.members.includes(who)) return res.json({ ok: false, msg: '成员不存在' })
+    store.passwords[who] = pwd
+    // v8.10.9：若该成员提交过「忘记密码」重置申请，一并标记为已处理
+    let requests = null
+    if (Array.isArray(store.passwordResetRequests)) {
+      requests = store.passwordResetRequests
+      requests.forEach(r => {
+        if (r && r.name === who && r.status === 'pending') {
+          r.status = 'resolved'
+          r.resolvedAt = new Date().toISOString()
+        }
+      })
+    }
+    const patch = { passwords: store.passwords }
+    if (requests) patch.passwordResetRequests = requests
+    await writeStore(patch)
+    // v8.10.9：只回传被重置的那个人的新密码，不再把全体成员明文密码回给客户端
+    res.json({ ok: true, name: who, password: pwd, msg: `已重置 ${who} 的密码` })
 
     // v5.0：给成员发密码重置邮件（如果有邮箱）
-    const email = store.memberEmails && store.memberEmails[name]
+    const email = store.memberEmails && store.memberEmails[who]
     if (email) {
-      const tpl = buildPasswordResetEmail(name, newPassword)
+      const tpl = buildPasswordResetEmail(who, pwd)
       sendEmail({ to: email, subject: tpl.subject, html: tpl.html, text: tpl.text })
         .then(r => { if (!r.ok) console.warn('[email] reset-password 邮件发送失败:', r.error) })
     }
   } catch (e) {
+    res.status(500).json({ ok: false, msg: '服务器错误' })
+  }
+})
+
+// 成员：提交「忘记密码」重置申请
+// 背景：自助重置必须有身份核验，否则任何人都能改别人密码。
+//       所以成员端只能「申请」，由管理员在管理员端确认后重置。
+app.post('/api/member/password-reset-request', async (req, res) => {
+  try {
+    const { name, note } = req.body || {}
+    if (!name) return res.json({ ok: false, msg: '缺少姓名' })
+    const store = await readStore()
+    if (!store.members.includes(name)) return res.json({ ok: false, msg: '成员不存在' })
+    if (!Array.isArray(store.passwordResetRequests)) store.passwordResetRequests = []
+    // 同一个人重复提交只保留一条 pending
+    const exist = store.passwordResetRequests.find(r => r && r.name === name && r.status === 'pending')
+    if (exist) return res.json({ ok: true, msg: '你已提交过重置申请，请等待管理员处理' })
+    store.passwordResetRequests.push({
+      name: name,
+      note: String(note || '').slice(0, 200),
+      status: 'pending',
+      requestedAt: new Date().toISOString()
+    })
+    await writeStore({ passwordResetRequests: store.passwordResetRequests })
+    res.json({ ok: true, msg: '重置申请已提交，请联系管理员处理' })
+  } catch (e) {
+    console.error('[member/password-reset-request] error:', e)
+    res.status(500).json({ ok: false, msg: '服务器错误' })
+  }
+})
+
+// 成员：查询自己的重置申请状态（有没有待处理的）
+app.get('/api/member/password-reset-request/status', async (req, res) => {
+  try {
+    const name = req.query.name
+    if (!name) return res.json({ ok: false, msg: '缺少name参数' })
+    const store = await readStore()
+    const list = store.passwordResetRequests || []
+    const mine = list.filter(r => r && r.name === name)
+    const pending = mine.some(r => r.status === 'pending')
+    const last = mine.length ? mine[mine.length - 1] : null
+    res.json({ ok: true, pending: pending, last: last })
+  } catch (e) {
+    console.error('[member/password-reset-request/status] error:', e)
+    res.status(500).json({ ok: false, msg: '服务器错误' })
+  }
+})
+
+// 管理员：查看重置申请列表（待处理在前）
+app.get('/api/admin/password-reset-requests', async (req, res) => {
+  try {
+    const store = await readStore()
+    const list = (store.passwordResetRequests || []).slice().sort((a, b) => {
+      const ap = a && a.status === 'pending' ? 0 : 1
+      const bp = b && b.status === 'pending' ? 0 : 1
+      return ap - bp
+    })
+    res.json({ ok: true, list: list })
+  } catch (e) {
+    console.error('[admin/password-reset-requests] error:', e)
     res.status(500).json({ ok: false, msg: '服务器错误' })
   }
 })

@@ -7,53 +7,41 @@
       <view class="hero-date">{{modeLabel}}</view>
     </view>
     <view class="hero-actions">
-      <view class="hero-tag hero-tag-btn {{isAdmin ? '' : 'hidden'}}" bindtap="toggleMode">{{isAdmin ? (isAdminMode ? '返回助理端' : '切换管理员端') : '成员'}}</view>
+      <view class="hero-tag hero-tag-btn {{isAdmin ? '' : 'hidden'}}" bindtap="toggleMode">{{modeBtnText}}</view>
       <view class="hero-tag" bindtap="logout">退出登录</view>
     </view>
   </view>
 
-  <view class="card">
-    <view class="card-head">
-      <view class="card-title"><view class="card-bar"></view>联系方式</view>
+  <!-- v8.10.9：信息收起来 ——「我的」只做入口，表单都放到二级页（结构同「订阅提醒」） -->
+  <view class="card row menu-card" bindtap="goInfo">
+    <view class="menu-text">
+      <view class="card-title"><view class="card-bar"></view>个人信息</view>
+      <view class="muted">邮箱、院系、学号、联系电话、银行卡等工时申报信息</view>
     </view>
-    <view class="field">
-      <view class="label">邮箱</view>
-      <input class="input" type="text" placeholder-class="input-placeholder" value="{{email}}" placeholder="用于邮件兜底提醒" bindinput="onEmailInput" />
-    </view>
+    <view class="arrow">›</view>
   </view>
 
-  <view class="card">
-    <view class="card-head">
-      <view class="card-title"><view class="card-bar"></view>基础信息</view>
-    </view>
-    <view class="card-desc">用于工时申报与劳务报酬打款，<text style="color:#b91c1c">银行账号 / 学号 / 联系电话为必填</text>，补齐后才能提交工时申报</view>
-    <view class="field">
-      <view class="label">院系</view>
-      <input class="input" type="text" placeholder-class="input-placeholder" value="{{profile.department}}" placeholder="岭南学院" data-key="department" bindinput="onProfileInput" />
-    </view>
-    <view class="field">
-      <view class="label">学号</view>
-      <input class="input" type="number" placeholder-class="input-placeholder" value="{{profile.studentId}}" placeholder="请输入学号" data-key="studentId" bindinput="onProfileInput" />
-    </view>
-    <view class="field">
-      <view class="label">电话</view>
-      <input class="input" type="number" placeholder-class="input-placeholder" value="{{profile.phone}}" placeholder="请输入手机号" data-key="phone" bindinput="onProfileInput" />
-    </view>
-    <view class="field">
-      <view class="label">宿舍</view>
-      <input class="input" type="text" placeholder-class="input-placeholder" value="{{profile.dorm}}" placeholder="宿舍楼/房号" data-key="dorm" bindinput="onProfileInput" />
-    </view>
-    <view class="field">
-      <view class="label">银行卡号</view>
-      <input class="input" type="number" placeholder-class="input-placeholder" value="{{profile.bankAccount}}" placeholder="工时申报使用" data-key="bankAccount" bindinput="onProfileInput" />
-    </view>
-    <button class="btn btn-main" loading="{{saving}}" bindtap="saveProfile">保存信息</button>
-  </view>
-
-  <view class="card row subscribe-card" bindtap="goSubscribe">
-    <view class="subscribe-text">
+  <view class="card row menu-card" bindtap="goSubscribe">
+    <view class="menu-text">
       <view class="card-title"><view class="card-bar"></view>订阅提醒</view>
       <view class="muted">值班前、未签到、未签退等微信提醒</view>
+    </view>
+    <view class="arrow">›</view>
+  </view>
+
+  <view class="card row menu-card" bindtap="goPassword">
+    <view class="menu-text">
+      <view class="card-title"><view class="card-bar"></view>密码与安全</view>
+      <view class="muted">修改自己的登录密码；忘记密码可提交重置申请</view>
+    </view>
+    <view class="arrow">›</view>
+  </view>
+
+  <!-- v8.10.9 管理员端专属：成员密码管理（处理成员的「忘记密码」重置申请） -->
+  <view class="card row menu-card" wx:if="{{isAdminMode}}" bindtap="goAdminPassword">
+    <view class="menu-text">
+      <view class="card-title"><view class="card-bar"></view>成员密码管理</view>
+      <view class="muted">查看成员的重置密码申请，或直接手动重置某个成员的密码</view>
     </view>
     <view class="arrow">›</view>
   </view>

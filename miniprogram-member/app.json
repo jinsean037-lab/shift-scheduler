@@ -8,11 +8,14 @@
     "pages/exchange/exchange",
     "pages/profile/profile",
     "pages/subscribe/subscribe",
+    "pages/info/info",
+    "pages/password/password",
     "pages/admin/stats/stats",
     "pages/admin/holiday/holiday",
     "pages/admin/claim/claim",
     "pages/admin/schedule/schedule",
-    "pages/admin/review/review"
+    "pages/admin/review/review",
+    "pages/admin/password/password"
   ],
   "window": {
     "navigationBarTitleText": "学工办助理排班",

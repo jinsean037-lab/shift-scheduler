@@ -83,7 +83,9 @@ function syncState(force) {
     return Promise.resolve()
   }
   return Promise.all([
-    request('/member/select-status?name=' + encodeURIComponent(u.name)),
+    // v8.10.9：cache:false —— select-status 必须实时，
+    // 否则会读到 30 秒前的旧状态（管理员刚开启新一轮，成员端却还显示「已确认生效」）。
+    request('/member/select-status?name=' + encodeURIComponent(u.name), { cache: false }),
     request('/worktime-claim/status')
   ]).then(function (res) {
     const sel = res[0] || {}
@@ -109,6 +111,15 @@ function applyCache() {
   app.globalData.isAdmin = isAdmin()
 }
 
+// 立即把最新的开关状态应用到 globalData（导航栏重绘时用）
+// v8.10.9：管理员开启新一轮排班后，成员端切回前台时要能立刻看到「选班」入口，
+// 所以除了 60 秒 TTL 缓存之外，还要在页面显示时主动拉一次最新的。
+function refreshNow() {
+  return syncState(true).then(function () {
+    return getNavItems()
+  })
+}
+
 // 切换身份（助理端 <-> 管理员端）
 function setMode(mode) {
   const m = mode === 'admin' && isAdmin() ? 'admin' : 'assistant'
@@ -126,6 +137,7 @@ function homeRoute(mode) {
 module.exports = {
   NAV,
   syncState,
+  refreshNow,
   getNavItems,
   setMode,
   getMode,

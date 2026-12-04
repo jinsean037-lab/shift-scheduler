@@ -25,6 +25,25 @@
   line-height: 1.55;
 }
 
+/* ========== v8.10.9 入口卡片（「我的」页的二级页入口） ========== */
+.menu-card {
+  align-items: flex-start;
+  gap: 20rpx;
+}
+
+.menu-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.menu-text .card-title {
+  margin-bottom: 8rpx;
+}
+
+.menu-card .muted {
+  line-height: 1.55;
+}
+
 .arrow {
   color: #cbd5e1;
   font-size: 44rpx;

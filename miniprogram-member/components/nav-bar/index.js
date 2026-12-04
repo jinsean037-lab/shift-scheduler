@@ -17,7 +17,9 @@ Component({
   pageLifetimes: {
     show() {
       // 页面重新显示时同步开关（选班/申报是否开放）并重绘
-      tabbar.syncState().then(() => {
+      // v8.10.9：这里改用 refreshNow()（强制拉最新），
+      // 否则会读到 60 秒 TTL 里的旧状态，管理员刚开启新一轮选班时成员端看不到入口。
+      tabbar.refreshNow().then(() => {
         this.refresh()
       })
     }

@@ -1,0 +1,39 @@
+<view class="page">
+  <view class="card">
+    <view class="card-head">
+      <view class="card-title"><view class="card-bar"></view>联系方式</view>
+    </view>
+    <view class="field">
+      <view class="label">邮箱</view>
+      <input class="input" type="text" placeholder-class="input-placeholder" value="{{email}}" placeholder="用于邮件兜底提醒" bindinput="onEmailInput" />
+    </view>
+  </view>
+
+  <view class="card">
+    <view class="card-head">
+      <view class="card-title"><view class="card-bar"></view>基础信息</view>
+    </view>
+    <view class="card-desc">用于工时申报与劳务报酬打款，<text style="color:#b91c1c">银行账号 / 学号 / 联系电话为必填</text>，补齐后才能提交工时申报</view>
+    <view class="field">
+      <view class="label">院系</view>
+      <input class="input" type="text" placeholder-class="input-placeholder" value="{{profile.department}}" placeholder="岭南学院" data-key="department" bindinput="onProfileInput" />
+    </view>
+    <view class="field">
+      <view class="label">学号</view>
+      <input class="input" type="number" placeholder-class="input-placeholder" value="{{profile.studentId}}" placeholder="请输入学号" data-key="studentId" bindinput="onProfileInput" />
+    </view>
+    <view class="field">
+      <view class="label">电话</view>
+      <input class="input" type="number" placeholder-class="input-placeholder" value="{{profile.phone}}" placeholder="请输入手机号" data-key="phone" bindinput="onProfileInput" />
+    </view>
+    <view class="field">
+      <view class="label">宿舍</view>
+      <input class="input" type="text" placeholder-class="input-placeholder" value="{{profile.dorm}}" placeholder="宿舍楼/房号" data-key="dorm" bindinput="onProfileInput" />
+    </view>
+    <view class="field">
+      <view class="label">银行卡号</view>
+      <input class="input" type="number" placeholder-class="input-placeholder" value="{{profile.bankAccount}}" placeholder="工时申报使用" data-key="bankAccount" bindinput="onProfileInput" />
+    </view>
+    <button class="btn btn-main" loading="{{saving}}" bindtap="saveProfile">保存信息</button>
+  </view>
+</view>

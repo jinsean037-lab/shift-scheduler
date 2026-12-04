@@ -1,4 +1,9 @@
-const { request, requireUser, toast, clearCache, getDiagLog, clearDiagLog, adminRequest } = require('../../utils/api')
+// v8.10.9 「我的」页改成入口页：
+//   - 个人信息（邮箱/院系/学号/电话/宿舍/银行卡）→ pages/info/info
+//   - 订阅提醒 → pages/subscribe/subscribe
+//   - 密码与安全 → pages/password/password
+// 原因：这些表单太长，占满一屏，真正要点的入口反而找不到。
+const { requireUser, toast, clearCache, getDiagLog, clearDiagLog, adminRequest } = require('../../utils/api')
 const tabbar = require('../../utils/tabbar')
 const version = require('../../utils/version')
 
@@ -28,18 +33,11 @@ function friendlyMsg(msg) {
 Page({
   data: {
     userName: '',
-    email: '',
     isAdmin: false,
     isAdminMode: false,
     modeLabel: '个人信息维护',
-    profile: {
-      bankAccount: '',
-      department: '岭南学院',
-      studentId: '',
-      dorm: '',
-      phone: ''
-    },
-    saving: false,
+    // v8.10.9：顶部身份切换按钮的文案放 JS 里算，WXML 不写嵌套三元
+    modeBtnText: '成员',
     // v8.10.1：诊断信息（默认隐藏，见 toggleDiag）
     version: version.VERSION,
     build: version.BUILD_TIME,
@@ -175,7 +173,7 @@ Page({
     this.setData({ diagLog: [] })
     toast('已清空诊断日志')
   },
-  async loadProfile() {
+  loadProfile() {
     const user = requireUser()
     if (!user) return
     const isAdmin = tabbar.isAdmin()
@@ -184,20 +182,9 @@ Page({
       userName: user.name,
       isAdmin: isAdmin,
       isAdminMode: isAdminMode,
-      modeLabel: isAdminMode ? '管理员端 · 个人信息维护' : '个人信息维护'
+      modeLabel: isAdminMode ? '管理员端' : '助理端',
+      modeBtnText: isAdmin ? (isAdminMode ? '返回助理端' : '切换管理员端') : '成员'
     })
-    try {
-      const [profileData, emailData] = await Promise.all([
-        request('/member/profile?name=' + encodeURIComponent(user.name)),
-        request('/member/email?name=' + encodeURIComponent(user.name))
-      ])
-      this.setData({
-        profile: Object.assign({}, this.data.profile, profileData.profile || {}),
-        email: emailData.email || ''
-      })
-    } catch (e) {
-      toast(e.message || '加载失败')
-    }
   },
   // v8.8：切换助理端 / 管理员端（仅管理员可见入口）
   toggleMode() {
@@ -209,50 +196,20 @@ Page({
       wx.reLaunch({ url: tabbar.homeRoute(next) })
     }, 400)
   },
-  onEmailInput(e) {
-    this.setData({ email: e.detail.value })
-  },
-  onProfileInput(e) {
-    const key = e.currentTarget.dataset.key
-    this.setData({ ['profile.' + key]: e.detail.value })
-  },
-  async saveProfile() {
-    const user = requireUser()
-    if (!user) return
-    this.setData({ saving: true })
-    try {
-      const [profileResult, emailResult] = await Promise.all([
-        request('/member/profile', {
-          method: 'PUT',
-          data: { name: user.name, profile: this.data.profile }
-        }),
-        request('/member/email', {
-          method: 'PUT',
-          data: { name: user.name, email: this.data.email }
-        })
-      ])
-      const ok = profileResult.ok && emailResult.ok
-      toast(ok ? '已保存' : '保存失败', ok ? 'success' : 'none')
-      if (ok) {
-        const p = this.data.profile || {}
-        const missing = []
-        if (!String(p.bankAccount || '').trim()) missing.push('银行账号')
-        if (!String(p.studentId || '').trim()) missing.push('学号')
-        if (!String(p.phone || '').trim()) missing.push('联系电话')
-        if (missing.length) {
-          setTimeout(() => toast('还缺：' + missing.join('、'), 1800))
-        } else {
-          setTimeout(() => toast('信息已完善，可回「申报」页提交工时', 'none'), 1800)
-        }
-      }
-    } catch (e) {
-      toast(e.message || '保存失败')
-    } finally {
-      this.setData({ saving: false })
-    }
+  // v8.10.9：三个二级页入口
+  goInfo() {
+    wx.navigateTo({ url: '/pages/info/info' })
   },
   goSubscribe() {
     wx.navigateTo({ url: '/pages/subscribe/subscribe' })
+  },
+  goPassword() {
+    wx.navigateTo({ url: '/pages/password/password' })
+  },
+  // v8.10.9：管理员端专属入口 —— 成员密码管理（处理重置申请 / 手动重置）
+  goAdminPassword() {
+    if (!this.data.isAdminMode) return
+    wx.navigateTo({ url: '/pages/admin/password/password' })
   },
   logout() {
     wx.removeStorageSync('memberUser')

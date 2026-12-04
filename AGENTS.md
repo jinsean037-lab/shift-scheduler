@@ -1554,15 +1554,147 @@ res.subscriptionsSetting.itemSettings[模板ID] = 'accept' | 'reject' | 'ban'
 WXML 表达式解析器在多余的 ) 处报错。
 
 **修复**：
-- 文案不再在 WXML 里现算 —— 新增 uildAlwaysList(state) 在 JS 里把状态转成展示列表
+- 文案不再在 WXML 里现算 —— 新增 buildAlwaysList(state) 在 JS 里把状态转成展示列表
   （{ key, name, ok, text }），WXML 只做 {{item.name}} / {{item.text}} 简单绑定
 - wx:key 从 *this 改成 key（对象用 *this 做 key 不合法）
 
 **防回归**：
-- erify_all.js 新增第 7.5 项：扫描所有 WXML 的 {{ }} 表达式，检查括号 / 引号配对
-- 新增 erify_wxml_expr.js（独立版）+ erify_wxml_expr_selftest.js（反向验证：
+- verify_all.js 新增第 7.5 项：扫描所有 WXML 的 {{ }} 表达式，检查括号 / 引号配对
+- 新增 verify_wxml_expr.js（独立版）+ verify_wxml_expr_selftest.js（反向验证：
   用一个故意写坏的 WXML 确认检查脚本真能抓到，不是空跑）
-- erify_v8108.js 第 ⑥ 组：全量 WXML 表达式配对 + 订阅页不含嵌套三元
+- verify_v8108.js 第 ⑥ 组：全量 WXML 表达式配对 + 订阅页不含嵌套三元
 
 > 教训：WXML 表达式虽然支持 ? : 和括号，但手写嵌套三元极易出错，
 > 而且错到编译期才暴露。**复杂逻辑一律放 JS 里算好，WXML 只做简单绑定。**
+
+
+---
+
+## v8.10.9：选班入口 + 「我的」收成入口页 + 修改/重置密码
+
+本轮解决三件事：
+
+1. 管理员「开启新一轮排班」后，成员端导航栏出现「选班」入口且功能正常
+2. 成员端「我的」页把所有信息收起来，改成入口页（点进去再跳转二级页，结构同「订阅提醒」）
+3. 新增「修改密码 / 重置密码」，放在「我的 → 密码与安全」
+
+### ① 选班入口不出现 —— 根因是客户端缓存，不是后端没开
+
+**现象**：管理员归档（`POST /api/admin/schedule-archive`）后，成员端导航栏没有「选班」项。
+
+**排查结论**：后端 `schedule-archive` 已经清掉 `scheduleStart` / `scheduleEnd`，
+`GET /api/member/select-status` 也正确返回 `selectOpen: true`。
+问题出在客户端：`utils/api.js` 的 `CACHEABLE_PATHS` 里包含 `/member/select-status`，
+GET 响应被缓存 30 秒（内存 + 本地 storage），
+成员端导航栏读到的还是归档前那个 `selectOpen=false`（「排班表已确认生效，暂不可修改」）。
+
+**三层修复**：
+
+| 层 | 改动 | 位置 |
+|---|---|---|
+| 缓存名单 | 把 `/member/select-status` 移出 `CACHEABLE_PATHS` | `utils/api.js` |
+| 请求参数 | `syncState` 请求 select-status 时带 `{ cache: false }` | `utils/tabbar.js` |
+| 刷新时机 | 页面 `pageLifetimes.show` 改用 `tabbar.refreshNow()` 强制拉最新 | `components/nav-bar/index.js` |
+
+`utils/tabbar.js` 新增导出 `refreshNow()`：
+
+```js
+function refreshNow() {
+  return syncState(true).then(function () {
+    return getNavItems()
+  })
+}
+```
+
+**附带修复（同样重要）**：`schedule-archive` 原来只清 `scheduleStart/End`，
+**没清 `store.startTime`**。`startTime` 是「选班开启时间」限制，针对的是上一轮，
+不清的话新一轮仍然被锁死（`isBeforeStartTime(store)` 为 true → `POST /api/select` 拒绝）。
+现在归档时一并 `store.startTime = null`，并返回 `{ ok, selectOpen: true, startTime: null }`。
+
+### ② 「我的」页收成入口页
+
+用户诉求：**「把所有信息收起来，点『我的』之后再点击和订阅提醒一样的这种再跳转进信息修改页面」**。
+
+做法（不是往「我的」页继续加卡片，而是把它变成入口页）：
+
+| 原「我的」页内容 | 新位置 |
+|---|---|
+| 联系方式（邮箱）+ 基础信息（院系/学号/电话/宿舍/银行卡） | `pages/info/info`（新建） |
+| 订阅提醒 | `pages/subscribe/subscribe`（原有，不动） |
+| 修改密码 / 重置密码 | `pages/password/password`（新建） |
+| 微信提醒诊断 / 诊断信息 | 留在「我的」页（排查用，常驻更方便） |
+
+`pages/profile/profile.wxml` 现在只有 hero 卡 + 3 个入口卡片 + 诊断卡片。
+
+**WXML 约束**：`modeBtnText`（身份切换按钮文案）放 JS 里算好再 setData，
+WXML 只做简单绑定 —— 嵌套三元在 WXML 里极易写错括号，且编译期才报错。
+
+### ③ 修改密码 / 重置密码：两条链路，语义必须分开
+
+| 功能 | 前提 | 走哪个接口 | 谁来执行 |
+|---|---|---|---|
+| 修改密码 | 知道原密码 | `POST /api/change-password` | 成员自助 |
+| 重置密码 | 忘了原密码 | `POST /api/member/password-reset-request` | 管理员核验后重置 |
+
+**为什么不做成「忘了密码直接重置」**：
+
+这个系统没有邮箱验证码、没有短信验证码，凭什么证明「你是你」？
+如果允许只填姓名就重置，任何人都能改掉别人的密码 —— 撞库成本极低。
+所以走「申请 + 管理员处理」，这也和网页端既有做法一致（网页端本来只有管理员能重置）。
+
+**后端新增/加固**（`backend/server.js`）：
+
+- `POST /api/change-password`：姓名 trim、新密码 trim、长度 ≥ 6、不能与原密码相同、校验成员存在
+- `POST /api/change-password`：**新增防暴力破解** —— `PWD_FAIL_LIMIT = 10` /
+  `PWD_FAIL_WINDOW_MS = 15 分钟` / `pwdFailLog` Map / `checkPwdFail` + `notePwdFail`；
+  改密成功后清空该成员的失败计数
+- `POST /api/admin/reset-password`：**不再回传全体成员明文密码**。
+  原来返回 `{ ok, passwords: store.passwords }`，等于把 21 个成员的明文密码发给客户端。
+  现在只返回 `{ ok, name, password, msg }`（只含被重置那一个人）
+- `POST /api/admin/reset-password`：重置时把该成员的 pending 申请标记为 `resolved`；
+  发邮件时用 trim 后的 `pwd`（原来用未 trim 的 `newPassword`，会导致邮件里的密码和实际登录密码对不上）
+- `POST /api/member/password-reset-request`（新）：成员提交申请，同名 pending 去重
+- `GET /api/member/password-reset-request/status`（新）：查自己的申请状态
+- `GET /api/admin/password-reset-requests`（新）：管理员看申请列表，pending 排前
+- `defaultStore()` 增加 `passwordResetRequests: []`
+
+### ④ 管理员端「成员密码管理」页（新建）
+
+页面：`miniprogram-member/pages/admin/password/password.{js,wxml,wxss,json}`。
+
+**入口放在哪**：不在管理员端底部导航里 —— `NAV.admin` 已经有 6 项（统计/调休/申报设置/排班/审核/我的），
+再加一项会挤爆；而且「成员密码管理」也不是高频操作。
+改放在**管理员端的「我的」页**（`pages/profile/profile.wxml`），
+用 `wx:if="{{isAdminMode}}"` 控制只在管理员端可见，点进去是二级页（`wx.navigateTo`）。
+
+页面功能：
+
+- 重置申请列表（pending 排前，每条带「核验并重置」按钮）
+- 手动重置任意成员密码（选成员 + 填/随机生成新密码）
+- 重置后显示结果卡片（可一键复制新密码），提醒管理员告知本人
+
+**两个坑**：
+
+1. `wx.showModal` 在真机上会静默失败（v8.10.6 已踩过）→ 重置确认用**页面内自绘的确认层**
+   （`.ad-modal-mask` / `.ad-modal-box`），和排班页 v8.10.6 的做法一致
+2. 页面 `.js` 里 `.then(function(){...})` 回调中的 `this` **不是页面实例** ——
+   必须用外层捕获的 `self`。写错会直接拿不到 `this.data`（第一版就踩了）
+
+### 防回归
+
+- `verify_v8109.js`（静态，54 项）：选班入口缓存规则 / 归档清 startTime / 「我的」页结构 /
+  密码链路前后端齐全 / CRLF / 无对象展开
+- `verify_v8109b.js`（静态，新增）：管理员密码管理页四件套 + app.json 注册 + 入口可达 +
+  不用 wx.showModal + 自绘确认层 + 后端 reset-password 契约 + 行尾
+- `verify_v8109_e2e.js`（端到端，30 项）：真实起后端（端口 3111，`MONGO_URI=''` 强制文件存储），
+  测归档前后 selectOpen 翻转、归档后能实际选班、改密四类校验、
+  重置申请提交→管理员看到→重置→申请自动 resolved 的完整闭环、未授权被拒；
+  **测完自动还原 store.json**
+- `verify_bind_this.js`：扫描 `.then(function(){...})` 缺 `.bind(this)` / 误用 `this` 的回调
+
+### 本轮踩到的通用坑
+
+- **`.then(function(){...})` 里的 `this` 不是页面实例** —— 要 `self` 或 `.bind(this)`
+- **`wx.showModal` 真机静默失败** —— 关键流程一律用页面内自绘确认层
+- **WXML 嵌套三元** —— 一律放 JS 里算好（v8.10.8 已加表达式配对静态检查）
+

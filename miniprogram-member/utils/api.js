@@ -52,7 +52,8 @@ const CACHEABLE_PATHS = [
   '/member/monthly-stats',
   '/member/week-schedule',
   '/member/my-ratings',
-  '/member/select-status',
+  // v8.10.9：'/member/select-status' 已从可缓存名单移除。
+  // 它是「选班是否开放」的当前状态，缓存住旧值会让成员端看不到「选班」入口。
   '/member/partner-messages',
   '/my-shifts',
   '/config',
