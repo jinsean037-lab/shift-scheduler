@@ -9,9 +9,9 @@
     <view class="title">提醒能否长期收到</view>
     <view class="muted always-hint">{{alwaysHint}}</view>
     <view class="always-state">
-      <view class="always-item" wx:for="{{alwaysState}}" wx:key="*this">
-        <text class="always-name">{{item === 'missedCheckin' ? '签到提醒' : (item === 'missedCheckout' ? '签退提醒' : (item === 'shiftSwap' ? '换班申请提醒' : '替班通知')))}}</text>
-        <text class="always-badge {{item === 'accept' ? 'ok' : 'bad'}}">{{item === 'accept' ? '已保持 · 自动补额度' : '已被拒绝'}}</text>
+      <view class="always-item" wx:for="{{alwaysList}}" wx:key="key">
+        <text class="always-name">{{item.name}}</text>
+        <text class="always-badge {{item.ok ? 'ok' : 'bad'}}">{{item.text}}</text>
       </view>
     </view>
     <button class="btn secondary subscribe-btn" bindtap="openWechatSetting">打开微信订阅消息设置</button>

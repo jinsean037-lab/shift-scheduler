@@ -1,6 +1,30 @@
 const { request, requireUser, toast } = require('../../utils/api')
 const subscribe = require('../../utils/subscribe')
 
+// v8.10.8：提醒项的展示名
+// 注意：WXML 的表达式不支持嵌套三元运算，文案必须在 JS 里拼好再 setData。
+const ALWAYS_NAMES = {
+  missedCheckin: '签到提醒',
+  missedCheckout: '签退提醒',
+  shiftSwap: '换班申请提醒',
+  shiftSubstitute: '替班通知'
+}
+
+// 把 { key: 'accept' } 转成展示列表
+function buildAlwaysList(state) {
+  const list = []
+  Object.keys(state || {}).forEach(function (key) {
+    const ok = state[key] === 'accept'
+    list.push({
+      key: key,
+      name: ALWAYS_NAMES[key] || key,
+      ok: ok,
+      text: ok ? '已保持 · 自动补额度' : '已被拒绝'
+    })
+  })
+  return list
+}
+
 Page({
   data: {
     settings: {
@@ -14,6 +38,7 @@ Page({
     subscribeResult: {},
     // v8.10.8：微信「总是保持」状态
     alwaysState: {},          // { missedCheckin: 'accept' | 'reject' | 'ban' }
+    alwaysList: [],           // 展示用列表（文案在 JS 里拼好，WXML 不做复杂表达式）
     alwaysHint: ''            // 页面顶部的一句话说明
   },
   onLoad() {
@@ -50,7 +75,11 @@ Page({
     } else {
       hint = '微信一次性订阅的额度用一次少一次。授权时勾选左下角「总是保持以上选择，不再询问」，之后每次打卡会自动补额度，提醒就能长期送达。'
     }
-    this.setData({ alwaysState: state, alwaysHint: hint })
+    this.setData({
+      alwaysState: state,
+      alwaysList: buildAlwaysList(state),
+      alwaysHint: hint
+    })
   },
   onSwitch(e) {
     const key = e.currentTarget.dataset.key
