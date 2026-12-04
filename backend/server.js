@@ -11,6 +11,8 @@ const {
 const nodemailer = require('nodemailer')
 // v7.1 工时名单导出（xlsx）
 const ExcelJS = require('exceljs')
+// v8.11 课室占用看板抓取（岭南学院综合信息管理系统）
+const ksBoard = require('./ks-board')
 
 // ========== 工时名单导出配置（v7.1）============
 // 模板文件：backend/templates/roster-template.xlsx
@@ -470,7 +472,7 @@ app.get('/api/health', (req, res) => {
   res.json({
     ok: true,
     time: new Date().toISOString(),
-    version: 'v8.10.1',
+    version: 'v8.11.0',
     db: dbClient ? 'mongo' : (useFileFallback ? 'file' : 'connecting'),
     uptime: Math.round(process.uptime())
   })
@@ -5062,6 +5064,122 @@ app.get('/api/member/select-status', async (req, res) => {
   } catch (e) {
     console.error('[member/select-status] error:', e)
     res.status(500).json({ ok: false, msg: '服务器错误' })
+  }
+})
+
+// ========== 课室占用看板（v8.11） ==========
+// 数据源是学院教务系统的课室占用看板，只在校内网能看，且没有 CORS 头。
+// 所以由后端抓取并解析成 JSON，网页端 / 小程序端都通过这里取。
+//
+// GET /api/ks/rooms?date=YYYY-MM-DD[&building=楼名][&free=1]
+//   date     —— 任意日期，内部归一到所在周的周一
+//   building —— 可选，按教学楼过滤
+//   free     —— 可选，1 = 只返回「当天全部时段都空闲」的课室
+//
+// 返回：{ ok, weekStart, weekEnd, days, buildings, rooms, stats, fetchedAt, cached }
+// 失败：{ ok:false, code, msg }
+//   code=UNREACHABLE —— 连不上教务系统（服务端出网被墙 / 教务系统改版 / 临时故障）
+//   code=PARSE_FAILED —— 连上了但页面结构变了
+//
+// 关于「不在校园网」提示：抓取发生在服务端（Render），与用户所在网络无关，
+// 所以正常情况下所有人都能拿到数据。只有服务端真的连不上时才会返回错误码。
+app.get('/api/ks/rooms', async (req, res) => {
+  try {
+    const date = String(req.query.date || '').trim()
+    const building = String(req.query.building || '').trim()
+    const freeOnly = String(req.query.free || '') === '1'
+    const result = await ksBoard.getOccupancy(date)
+    if (!result || !result.ok || !result.data) {
+      return res.json({ ok: false, code: 'FETCH_FAILED', msg: '课室数据获取失败' })
+    }
+    const data = result.data
+
+    // 按楼过滤
+    let buildings = data.buildings
+    if (building) {
+      buildings = buildings.filter(b => b.name === building)
+    }
+
+    // 展平成课室列表（方便前端直接渲染）
+    const rooms = []
+    buildings.forEach(b => {
+      b.rooms.forEach(r => {
+        const busyCount = r.slots.filter(s => s.busy).length
+        rooms.push({
+          building: b.name,
+          name: r.name,
+          desc: r.desc,
+          seats: r.seats,
+          busyCount: busyCount,
+          totalSlots: r.slots.length,
+          freeSlots: r.slots.length - busyCount,
+          allFree: busyCount === 0,
+          slots: r.slots
+        })
+      })
+    })
+
+    // free=1：只保留整周全空闲的课室
+    const filtered = freeOnly ? rooms.filter(r => r.allFree) : rooms
+
+    res.json({
+      ok: true,
+      weekStart: data.weekStart,
+      weekEnd: data.weekEnd,
+      days: data.days,
+      buildings: buildings.map(b => ({ name: b.name, roomCount: b.rooms.length })),
+      rooms: filtered,
+      stats: {
+        roomCount: rooms.length,
+        freeRoomCount: rooms.filter(r => r.allFree).length,
+        busyRoomCount: rooms.filter(r => r.busyCount > 0).length,
+        filteredCount: filtered.length
+      },
+      fetchedAt: data.fetchedAt,
+      cached: !!result.cached
+    })
+  } catch (e) {
+    console.error('[ks/rooms] error:', e.code || '', e.message)
+    const code = e.code === 'UNREACHABLE' ? 'UNREACHABLE'
+      : (e.code === 'PARSE_FAILED' ? 'PARSE_FAILED' : 'FETCH_FAILED')
+    const msg = code === 'UNREACHABLE'
+      ? '暂时无法连接学院教务系统，请稍后重试'
+      : (code === 'PARSE_FAILED'
+        ? '课室看板数据格式有变化，暂时无法读取'
+        : '课室数据获取失败，请稍后重试')
+    res.json({ ok: false, code: code, msg: msg })
+  }
+})
+
+// 楼名列表（前端下拉框用）
+app.get('/api/ks/buildings', async (req, res) => {
+  try {
+    const result = await ksBoard.getOccupancy(String(req.query.date || '').trim())
+    if (!result || !result.ok || !result.data) {
+      return res.json({ ok: false, code: 'FETCH_FAILED', msg: '课室数据获取失败' })
+    }
+    res.json({
+      ok: true,
+      buildings: result.data.buildings.map(b => ({ name: b.name, roomCount: b.rooms.length })),
+      weekStart: result.data.weekStart,
+      weekEnd: result.data.weekEnd,
+      cached: !!result.cached
+    })
+  } catch (e) {
+    console.error('[ks/buildings] error:', e.code || '', e.message)
+    res.json({ ok: false, code: e.code === 'UNREACHABLE' ? 'UNREACHABLE' : 'FETCH_FAILED', msg: '课室数据获取失败' })
+  }
+})
+
+// 手动刷新（清缓存后重新抓）—— 给「数据太旧」时用
+app.post('/api/ks/refresh', async (req, res) => {
+  try {
+    ksBoard.clearCache()
+    const result = await ksBoard.getOccupancy(String((req.body && req.body.date) || '').trim())
+    res.json({ ok: true, weekStart: result.data.weekStart, fetchedAt: result.data.fetchedAt })
+  } catch (e) {
+    console.error('[ks/refresh] error:', e.code || '', e.message)
+    res.json({ ok: false, code: e.code === 'UNREACHABLE' ? 'UNREACHABLE' : 'FETCH_FAILED', msg: '刷新失败' })
   }
 })
 

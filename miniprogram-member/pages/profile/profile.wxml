@@ -37,6 +37,15 @@
     <view class="arrow">›</view>
   </view>
 
+  <!-- v8.11 课室占用查询：看哪天哪个教室空着 -->
+  <view class="card row menu-card" bindtap="goRooms">
+    <view class="menu-text">
+      <view class="card-title"><view class="card-bar"></view>课室占用</view>
+      <view class="muted">查看每天各课室的占用情况（来自学院教务系统）</view>
+    </view>
+    <view class="arrow">›</view>
+  </view>
+
   <!-- v8.10.9 管理员端专属：成员密码管理（处理成员的「忘记密码」重置申请） -->
   <view class="card row menu-card" wx:if="{{isAdminMode}}" bindtap="goAdminPassword">
     <view class="menu-text">

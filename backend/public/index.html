@@ -1791,6 +1791,9 @@ body {
         <a class="nav-item" data-page="messages" id="navMessages" onclick="switchTab('messages')">
           <span class="nav-icon">10</span><span>搭子消息</span><span class="unread-badge" id="msgUnreadBadge" style="display:none"></span>
         </a>
+        <a class="nav-item" data-page="rooms" id="navRooms" onclick="switchTab('rooms')">
+          <span class="nav-icon">11</span><span>课室占用</span>
+        </a>
         <div class="nav-group-title" id="adminNavGroupTitle" style="display:none">管理功能</div>
         <div class="nav-item nav-admin" id="adminNavItem" style="display:none" onclick="toggleAdminSubmenu()">
           <span class="nav-icon">AD</span><span>管理中心</span><span class="nav-arrow" id="adminArrow">▸</span>
@@ -1920,6 +1923,36 @@ body {
           </div>
         </div>
       </div>
+      <!-- ===== 课室占用视图（v8.11）===== -->
+      <div class="page-view" id="ksView">
+        <div class="page-title-row">
+          <h2>课室占用</h2>
+          <p class="page-subtitle">来自学院教务系统的课室占用看板：查看每天各课室的占用情况</p>
+        </div>
+
+        <!-- 操作栏 -->
+        <div class="admin-section">
+          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px">
+            <label style="font-size:13px;color:#555;min-width:60px">日期：</label>
+            <input type="date" id="ksDateInput" onchange="loadKsRooms()" style="padding:8px;border:1.5px solid #e2e8f0;border-radius:8px;font-size:14px">
+            <label style="font-size:13px;color:#555;min-width:60px">教学楼：</label>
+            <select id="ksBuildingSelect" onchange="renderKsRooms()" style="padding:8px;border:1.5px solid #e2e8f0;border-radius:8px;font-size:14px;min-width:130px">
+              <option value="">全部教学楼</option>
+            </select>
+            <label style="display:flex;align-items:center;gap:6px;font-size:13px;color:#555;cursor:pointer">
+              <input type="checkbox" id="ksFreeOnly" onchange="renderKsRooms()" style="width:15px;height:15px;cursor:pointer">
+              <span>只看整周全空闲</span>
+            </label>
+            <button class="quick-btn" onclick="refreshKsRooms()" style="margin-left:auto">刷新</button>
+          </div>
+          <div id="ksMeta" style="font-size:12px;color:#999"></div>
+        </div>
+
+        <!-- 加载中 / 错误 / 内容 -->
+        <div id="ksStatus" style="padding:40px;text-align:center;color:#999;font-size:14px">加载中…</div>
+        <div id="ksContent" style="display:none"></div>
+      </div>
+
       <!-- ===== 值班打卡视图 ===== -->
       <div class="page-view" id="checkinView">
         <div class="page-title-row">
@@ -2615,6 +2648,11 @@ function switchTab(tab) {
     if (nav) nav.classList.add('active');
     loadCheckinStatus();
     loadWebMaintenance();
+  } else if (tab === 'rooms') {
+    document.getElementById('ksView').classList.add('active');
+    const nav = document.querySelector('.nav-item[data-page="rooms"]');
+    if (nav) nav.classList.add('active');
+    loadKsRooms();
   } else if (tab === 'messages') {
     document.getElementById('messagesView').classList.add('active');
     const nav = document.querySelector('.nav-item[data-page="messages"]');
@@ -6345,6 +6383,184 @@ function wtGoCheckin(dateStr) {
     const el = document.getElementById('myCheckinList');
     if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }, 200);
+}
+
+// ========== 课室占用（v8.11）==========
+// 数据源是学院教务系统的课室占用看板，只在校内网能访问，且没有 CORS 头，
+// 所以由后端抓取并解析成 JSON（/api/ks/rooms），网页端只管渲染。
+//
+// 注意：抓取发生在服务端，与「用户自己在不在校园网」无关 ——
+// 所以正常情况下任何网络下都能看到数据；只有服务端连不上教务系统时才会提示。
+let ksData = null;
+let ksDate = '';
+
+function ksTodayStr() {
+  const d = new Date();
+  const p = n => (n < 10 ? '0' : '') + n;
+  return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+}
+
+async function loadKsRooms() {
+  const statusEl = document.getElementById('ksStatus');
+  const contentEl = document.getElementById('ksContent');
+  const metaEl = document.getElementById('ksMeta');
+  const dateInput = document.getElementById('ksDateInput');
+  if (!dateInput.value) dateInput.value = ksTodayStr();
+  ksDate = dateInput.value;
+  statusEl.style.display = 'block';
+  statusEl.textContent = '正在读取课室占用情况…（首次约需几秒）';
+  contentEl.style.display = 'none';
+  metaEl.textContent = '';
+  try {
+    const res = await fetch(API + '/ks/rooms?date=' + encodeURIComponent(ksDate));
+    const data = await res.json();
+    if (!data || !data.ok) {
+      ksData = null;
+      statusEl.style.display = 'block';
+      statusEl.innerHTML = ksErrorHtml(data);
+      contentEl.style.display = 'none';
+      return;
+    }
+    ksData = data;
+    fillKsBuildings(data.buildings || []);
+    renderKsRooms();
+  } catch (e) {
+    ksData = null;
+    statusEl.style.display = 'block';
+    statusEl.innerHTML = ksErrorHtml({ code: 'FETCH_FAILED', msg: '网络异常' });
+    contentEl.style.display = 'none';
+  }
+}
+
+function ksErrorHtml(data) {
+  const code = (data && data.code) || 'FETCH_FAILED';
+  const msg = (data && data.msg) || '课室数据获取失败';
+  let title, tip;
+  if (code === 'UNREACHABLE') {
+    title = '暂时连不上学院教务系统';
+    tip = '这通常是教务系统临时不可用，或服务端到教务系统的网络不通。<br>课室数据来自学院教务系统，需要稍后重试。';
+  } else if (code === 'PARSE_FAILED') {
+    title = '课室数据格式有变化';
+    tip = '教务系统的课室看板可能改版了，暂时无法读取。<br>请把这个提示截图发给我，我来适配。';
+  } else {
+    title = '课室数据获取失败';
+    tip = '请稍后重试。如果一直失败，请截图发给我。';
+  }
+  return '<div style="max-width:560px;margin:20px auto;padding:28px 24px;background:#fffaf0;border:2px solid #e8c88a;border-radius:12px;text-align:left">' +
+    '<h3 style="margin:0 0 12px;color:#b8860b;font-size:17px">' + escapeHtml(title) + '</h3>' +
+    '<p style="font-size:14px;color:#555;line-height:1.8;margin:0 0 14px">' + tip + '</p>' +
+    '<button class="quick-btn quick-btn-primary" onclick="loadKsRooms()">重新加载</button>' +
+  '</div>';
+}
+
+function fillKsBuildings(buildings) {
+  const sel = document.getElementById('ksBuildingSelect');
+  const cur = sel.value;
+  let html = '<option value="">全部教学楼</option>';
+  buildings.forEach(b => {
+    html += '<option value="' + escapeHtml(b.name) + '">' + escapeHtml(b.name) + '（' + b.roomCount + '）</option>';
+  });
+  sel.innerHTML = html;
+  if (cur) sel.value = cur;
+}
+
+function renderKsRooms() {
+  const statusEl = document.getElementById('ksStatus');
+  const contentEl = document.getElementById('ksContent');
+  const metaEl = document.getElementById('ksMeta');
+  if (!ksData) return;
+
+  const building = document.getElementById('ksBuildingSelect').value;
+  const freeOnly = document.getElementById('ksFreeOnly').checked;
+  let rooms = ksData.rooms || [];
+  if (building) rooms = rooms.filter(r => r.building === building);
+  if (freeOnly) rooms = rooms.filter(r => r.allFree);
+
+  const days = ksData.days || [];
+  const st = ksData.stats || {};
+  metaEl.innerHTML = '本周（' + escapeHtml(ksData.weekStart) + ' ~ ' + escapeHtml(ksData.weekEnd) + '）共 ' +
+    st.roomCount + ' 个课室，其中 ' + st.freeRoomCount + ' 个整周全空闲' +
+    (ksData.cached ? '　<span style="color:#16a34a">（缓存数据）</span>' : '　<span style="color:#16a34a">（刚更新）</span>') +
+    '<br>数据来自学院教务系统课室占用看板';
+
+  if (!rooms.length) {
+    statusEl.style.display = 'block';
+    statusEl.textContent = freeOnly ? '没有整周全空闲的课室' : '没有符合条件的课室';
+    contentEl.style.display = 'none';
+    return;
+  }
+  statusEl.style.display = 'none';
+  contentEl.style.display = 'block';
+
+  // 按楼分组
+  const groups = {};
+  rooms.forEach(r => {
+    if (!groups[r.building]) groups[r.building] = [];
+    groups[r.building].push(r);
+  });
+
+  let html = '';
+  Object.keys(groups).forEach(bName => {
+    html += '<div class="admin-section">';
+    html += '  <h3>' + escapeHtml(bName) + '　<span style="font-size:12px;color:#999;font-weight:400">' + groups[bName].length + ' 个课室</span></h3>';
+    html += '  <div style="overflow-x:auto">';
+    html += '    <table style="width:100%;border-collapse:collapse;font-size:11px;table-layout:fixed">';
+    html += '      <colgroup><col style="width:170px"><col style="width:46px">';
+    days.forEach(d => { html += '<col>' });
+    html += '      </colgroup>';
+    html += '      <thead><tr>';
+    html += '        <th style="border:1px solid #e2e8f0;padding:6px;background:#f8fafc;text-align:left">课室</th>';
+    html += '        <th style="border:1px solid #e2e8f0;padding:6px;background:#f8fafc">座位</th>';
+    days.forEach(d => {
+      html += '        <th style="border:1px solid #e2e8f0;padding:6px;background:#f8fafc">' + escapeHtml(d.week) + '<br><span style="font-weight:400;color:#94a3b8">' + escapeHtml(d.date.slice(5)) + '</span></th>';
+    });
+    html += '      </tr></thead><tbody>';
+    groups[bName].forEach(r => {
+      html += '      <tr>';
+      html += '        <td style="border:1px solid #e2e8f0;padding:6px;vertical-align:top"><b>' + escapeHtml(r.name) + '</b>' +
+        (r.desc ? '<br><span style="color:#999;font-weight:400;line-height:1.4">' + escapeHtml(r.desc) + '</span>' : '') + '</td>';
+      html += '        <td style="border:1px solid #e2e8f0;padding:6px;text-align:center;vertical-align:top">' + (r.seats || '-') + '</td>';
+      days.forEach(d => {
+        const daySlots = (r.slots || []).filter(s => s.date === d.date);
+        html += '        <td style="border:1px solid #e2e8f0;padding:4px;vertical-align:top">' +
+          ksDayCellHtml(daySlots) +
+        '</td>';
+      });
+      html += '      </tr>';
+    });
+    html += '    </tbody></table>';
+    html += '  </div>';
+    html += '</div>';
+  });
+  contentEl.innerHTML = html;
+}
+
+// 一天里的三格（上午/下午/晚上）
+function ksDayCellHtml(daySlots) {
+  const periods = ['上午', '下午', '晚上'];
+  let html = '';
+  periods.forEach(p => {
+    const s = daySlots.find(x => x.period === p);
+    if (!s) { html += '<div style="padding:1px 0;color:#cbd5e1;font-size:10px">' + p + ' —</div>'; return; }
+    if (!s.busy) {
+      html += '<div style="padding:1px 0;color:#16a34a;font-weight:600;font-size:10px">' + p + ' 空闲</div>';
+      return;
+    }
+    const tag = (s.types && s.types.length) ? s.types.join('/') : '占用';
+    html += '<div style="padding:1px 0">';
+    html += '<span style="color:#b45309;font-weight:700;font-size:10px">' + p + ' ' + escapeHtml(tag) + '</span>';
+    if (s.items && s.items.length) {
+      html += '<div style="color:#78716c;line-height:1.35;font-size:10px">' +
+        s.items.map(it => escapeHtml(it.text)).join('<br>') + '</div>';
+    }
+    html += '</div>';
+  });
+  return html;
+}
+
+async function refreshKsRooms() {
+  try { await fetch(API + '/ks/refresh', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ date: ksDate }) }); } catch (e) {}
+  await loadKsRooms();
 }
 
 function escapeHtml(s) {

@@ -206,6 +206,10 @@ Page({
   goPassword() {
     wx.navigateTo({ url: '/pages/password/password' })
   },
+  // v8.11：课室占用查询（助理端）
+  goRooms() {
+    wx.navigateTo({ url: '/pages/rooms/rooms' })
+  },
   // v8.10.9：管理员端专属入口 —— 成员密码管理（处理重置申请 / 手动重置）
   goAdminPassword() {
     if (!this.data.isAdminMode) return

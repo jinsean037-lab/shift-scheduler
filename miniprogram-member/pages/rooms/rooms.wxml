@@ -1,0 +1,71 @@
+<view class="page">
+  <!-- 顶部：日期 + 教学楼 -->
+  <view class="card ks-bar">
+    <view class="ks-bar-row">
+      <picker mode="date" value="{{date}}" bindchange="onDateChange" class="ks-picker-wrap">
+        <view class="ks-picker">{{date}}</view>
+      </picker>
+      <picker mode="selector" range="{{buildings}}" value="{{buildingIndex}}" bindchange="onBuildingChange" class="ks-picker-wrap">
+        <view class="ks-picker">{{buildingText}}</view>
+      </picker>
+    </view>
+    <view class="ks-meta">
+      <text wx:if="{{weekStart}}">本周 {{weekStart}} ~ {{weekEnd}}</text>
+      <text wx:if="{{roomCount}}">共 {{roomCount}} 个课室，{{freeRoomCount}} 个整周空闲</text>
+      <text class="ks-cached" wx:if="{{cached}}">缓存</text>
+    </view>
+  </view>
+
+  <!-- 加载中 -->
+  <view class="card ks-state" wx:if="{{loading}}">
+    <view class="ks-state-title">正在读取课室占用情况…</view>
+    <view class="ks-state-desc">首次读取约需几秒（数据来自学院教务系统）</view>
+  </view>
+
+  <!-- 失败 -->
+  <view class="card ks-state ks-error" wx:if="{{!loading && loadFailed}}">
+    <view class="ks-state-title">{{errorTitle}}</view>
+    <view class="ks-state-desc">{{errorDetail}}</view>
+    <button class="btn btn-main" bindtap="reload">重新加载</button>
+  </view>
+
+  <!-- 空 -->
+  <view class="card ks-state" wx:if="{{!loading && !loadFailed && !visibleCount}}">
+    <view class="ks-state-title">没有符合条件的课室</view>
+    <view class="ks-state-desc">换个日期或教学楼试试</view>
+  </view>
+
+  <!-- 内容：按楼分组 -->
+  <block wx:for="{{roomGroups}}" wx:key="name" wx:for-item="group">
+    <view class="card ks-group">
+      <view class="card-head">
+        <view class="card-title"><view class="card-bar"></view>{{group.name}}</view>
+        <view class="card-meta">{{group.rooms.length}} 个课室</view>
+      </view>
+
+      <view class="ks-room" wx:for="{{group.rooms}}" wx:key="key" wx:for-item="room">
+        <view class="ks-room-head" bindtap="tapRoom" data-name="{{room.name}}" data-building="{{room.building}}" data-desc="{{room.desc}}" data-seats="{{room.seats}}">
+          <view class="ks-room-name">{{room.name}}</view>
+          <view class="ks-room-info">{{room.seats}} 座</view>
+          <view class="ks-room-badge {{room.allFree ? 'free' : 'busy'}}">{{room.busyCount + ' 个时段被占'}}</view>
+        </view>
+        <view class="ks-room-desc" wx:if="{{room.desc}}">{{room.desc}}</view>
+
+        <!-- 一周七天，每天三格 -->
+        <scroll-view class="ks-week" scroll-x="true" show-scrollbar="false">
+          <view class="ks-days">
+            <view class="ks-day" wx:for="{{room.days}}" wx:key="date" wx:for-item="day">
+              <view class="ks-day-head">{{day.week}}</view>
+              <view class="ks-day-date">{{day.md}}</view>
+              <view class="ks-slot {{item.busy ? 'busy' : 'free'}}" wx:for="{{day.parts}}" wx:key="period" wx:for-item="item">
+                <view class="ks-slot-period">{{item.period}}</view>
+                <view class="ks-slot-tag" wx:if="{{item.busy}}">{{item.tag}}</view>
+                <view class="ks-slot-item" wx:for="{{item.items}}" wx:key="key" wx:for-item="detail">{{detail.text}}</view>
+              </view>
+            </view>
+          </view>
+        </scroll-view>
+      </view>
+    </view>
+  </block>
+</view>

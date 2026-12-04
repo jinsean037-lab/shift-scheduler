@@ -10,6 +10,7 @@
     "pages/subscribe/subscribe",
     "pages/info/info",
     "pages/password/password",
+    "pages/rooms/rooms",
     "pages/admin/stats/stats",
     "pages/admin/holiday/holiday",
     "pages/admin/claim/claim",
