@@ -169,7 +169,7 @@
   </view>
 
   <!-- v8.10.6 签到 / 签退后询问开启微信提醒（自绘弹层：wx.showModal 会丢手势上下文） -->
-  <view class="remind-mask" wx:if="{{remindVisible}}" bindtap="onRemindSkip">
+  <view class="remind-mask" wx:if="{{remindVisible}}" bindtap="closeRemind">
     <view class="remind-box" catchtap="noop">
       <view class="remind-icon">🔔</view>
       <view class="remind-title">{{remindTitle}}</view>

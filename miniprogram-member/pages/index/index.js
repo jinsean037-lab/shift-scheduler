@@ -466,6 +466,7 @@ Page({
       remindDesc: meta.desc
     })
   },
+  // 点遮罩 = 单纯收起（不记录「今天已拒绝」，下次打卡还会问）
   closeRemind() {
     if (this.data.remindLoading) return
     this.setData({ remindVisible: false, remindKey: '' })
