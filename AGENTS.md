@@ -1974,3 +1974,90 @@ WXML 只做简单绑定 —— 嵌套三元在 WXML 里极易写错括号，且�
   所以它只是冗余层。**主方案建议用 cron-job.org / UptimeRobot**（每 10 分钟 GET /api/health），
   电脑关了也不影响；本机计划任务作为第二层。
 - 本机计划任务依赖这台电脑开机且不睡眠。
+
+## v8.11.3 — cron-job.org 保活任务「自己失效」的机制（已修复）
+
+### ① 现象
+
+cron-job.org 控制台里那条 `Render 保活 - shift-scheduler`（任务 ID **8992835**）：
+
+```
+Last execution : 12/05/2026   Failed (HTTP error) (1.15 s)
+Next execution : Inactive
+```
+
+「Inactive」不是「失败待重试」，而是**任务被停用了** —— 它根本没在跑。
+
+### ② 完整失效链（逐层查出来的）
+
+进 `EDIT` 页（`https://console.cron-job.org/jobs/8992835`）后能读到全部配置：
+
+| 配置项 | 原值 | 说明 |
+|---|---|---|
+| `Enable job` | **关闭** | ← **Inactive 的直接原因** |
+| `Timeout` | **30 秒**（免费版上限，单位固定） | Render 冷启动要 ~50 秒 → 必然超时 |
+| `Save responses in job history` | 关闭 | 失败后查不到返回内容，排查困难 |
+| `Notify after: execution of the cronjob fails` | 关闭 | 失败了也没人知道 |
+| `Notify after: the cronjob will be disabled because of too many failures` | **打开** | 平台**确实有「失败过多自动禁用」机制** |
+| `Schedule expires` | 关闭 | 不设过期时间（保持关闭，不会再到期） |
+
+**所以因果链是**：
+
+```
+Render 实例冷启动（约 50 秒）
+   ↓
+cron-job.org 只等 30 秒就断开 → 记一次 Failed (HTTP error)
+   ↓
+连续失败累计到平台阈值 → 平台自动把 Enable job 关掉
+   ↓
+任务变成 Inactive → 再也不执行
+   ↓
+Render 没人访问 → 一直冷启动 → 下次再失败（死循环）
+```
+
+### ③ 修法（已在 2026-12-18 执行并验证）
+
+在 cron-job.org 的 `EDIT` 页里：
+
+1. `Enable job` → **打开**（关键）
+2. `Save responses in job history` → **打开**（以后失败能查到返回内容）
+3. `NOTIFICATIONS` 页签 → `execution of the cronjob fails` → **打开**（Notify after = 1 次）
+4. `execution of the cronjob succeeds after it failed before` → **打开**
+5. `Schedule expires` → 保持**关闭**（不设过期，避免再到期）
+6. `SAVE`
+
+验证结果：
+
+- 列表页 `Next execution` 从 `Inactive` 变成 `Today at 7:50:00 PM`
+- `TEST RUN` → **200 OK，797 ms**，返回
+  `{"ok":true,"time":"2026-12-18T11:47:15.890Z","version":"v8.11.0","db":"mongo","uptime":1985}`
+
+### ④ 结论：cron-job.org 这条链路不能单独扛
+
+- 免费版 `Timeout` 上限 30 秒，**盖不住 Render 约 50 秒的冷启动**；
+- 冷启动一旦发生，这次执行必失败，失败累积又会触发自动禁用；
+- 所以它只能当**冗余层**：只要另外两条链路（本机计划任务 / GitHub Actions）把实例焐热，
+  它每次执行都是秒回 200，永远不会失败、永远不会被自动禁用。
+- 现在还开了「失败即通知」，万一真断了会邮件提醒，不再是悄无声息地失效。
+
+### ⑤ 本次顺手做的 git 修复
+
+`main` 分支原来只有一个 `public/index.html`（2026-06-30 的提交），全部代码都在 `v6.0` 上。
+这导致两件事：
+
+1. GitHub 默认分支看不到完整代码；
+2. **GitHub 的定时 workflow 只读默认分支** → `.github/workflows/keep-alive.yml` 形同虚设。
+
+修法：`git checkout main && git reset --hard v6.0`，两个分支内容完全一致（136 个文件）。
+推上去后默认分支就是完整代码，Actions 定时任务也会真正开始跑。
+
+### ⑥ 操作 cron-job.org 时的坑
+
+- 控制台是 Next.js 单页应用，**必须走内置浏览器或能正常渲染的浏览器**；
+  本机 Edge 走 Clash 代理时，点 `EDIT` 后路由跳到 `/jobs/8992835` 但**页面全白**（SPA 渲染失败），
+  刷新、新开标签页都无效；
+- MUI 的开关是隐藏的 `<input class="MuiSwitch-input">`，语义树里没有名字，
+  需要用 `run_script` + `page.evaluate` **读**出各开关的 `checked` 和 `getBoundingClientRect()`，
+  再按坐标点击（`page.evaluate` 只读，改动一律走正常 click）；
+- 语义查询里能直接拿到按钮 ref 的有 `EDIT` / `SAVE` / `TEST RUN` / `START TEST RUN`；
+- `TEST RUN` 会弹二次确认框（并提示会把来源 IP 放进 `X-Forwarded-For`）。
