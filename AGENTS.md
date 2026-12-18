@@ -1878,3 +1878,99 @@ WXML 只做简单绑定 —— 嵌套三元在 WXML 里极易写错括号，且�
 - 采集器要跑在**校园网内**的机器上（Render 到不了教务系统）
 - 用户机器通常没有公网 IP，用 **Cloudflare Tunnel** 之类内网穿透暴露成 HTTPS 地址
 - 这是**服务端到服务端**调用，**不需要 ICP 备案**（小程序端不直连教务系统，只读本系统自己的 `/api/ks/rooms`）
+
+## v8.11.2 — 课室入口改为「直达教务系统看板链接」 + 保活失效定位与修复
+
+### ① 课室占用：放弃「服务端代抓」，改成给链接
+
+既然 Render 物理上到不了 CERNET，而两端又都不能直连（网页端 CORS + 混合内容；
+小程序端域名白名单 + ICP 备案），最省事也最稳的做法就是**直接把教务系统原看板的链接给同学**：
+在谁的设备上打开，就在谁的校园网环境里访问。
+
+- 教务系统看板地址：`http://202.116.92.49/LookKSInfo`
+
+**网页端**（`backend/public/index.html`）
+
+- 侧边栏「11 课室占用」→ 改成 `onclick="openKsBoard(event)"`，新标签页直达看板（右侧带 ↗ 角标）
+- 新增 `KS_BOARD_URL` 常量 + `openKsBoard()` 函数
+- `ksView` 顶部加一张置顶卡片「打开教务系统课室看板」，说明只在校内网可访问
+- `ksErrorHtml()` 的 UNREACHABLE 提示改成「点下面按钮直接打开看板」，并加同款按钮
+
+**小程序端**
+
+- 新建 `miniprogram-member/utils/ks.js`：看板地址 + `copyKsBoardLink()`（复制链接 + toast）
+- `pages/profile/profile.wxml`：课室占用卡片 `bindtap` 从 `goRooms` 改成 `openKsBoard`
+- `pages/profile/profile.js`：`openKsBoard()` 弹 wx.showModal，
+  「复制链接」→ 复制到剪贴板；「系统内查看」→ 进 `pages/rooms/rooms`（备用）
+- `pages/rooms/rooms.wxml` + `.wxss`：顶部加 `.ks-link` 卡片 + 「打开看板」按钮
+- 内部看板（rooms 页、/api/ks/*、tools/ks-collector）**全部保留**，只是不再是主入口 ——
+  以后要是把采集器部署起来，把入口切回去就行
+
+### ② 保活失效：三个原因叠加
+
+**现象**：线上实例反复冷启动。实测 `/api/health` 返回 `uptime: 9`（刚唤醒 9 秒）。
+
+**原因一：GitHub Actions 那条保活从来没运行过。**
+
+- `.github/workflows/keep-alive.yml` **只存在于 `v6.0` 分支**；
+- 而 GitHub 的定时 workflow **只读取默认分支（default branch）上的定义**；
+- 本仓库默认分支是 `main`，而 `main` 上**根本没有 `.github/workflows` 目录**
+  （`GET /contents/.github/workflows?ref=main` → 404，`GET /actions/workflows` → total_count 0）；
+- `main` 分支最后一次提交是 2026-06-30，早已不是主力分支。
+
+→ 修法：把这份 workflow 也放到 `main` 分支（本次已准备提交），
+或者在 GitHub Settings → Branches 里把默认分支改成 `v6.0`。建议两条都做，互为冗余。
+
+**原因二：本机 Windows 计划任务没注册。**
+
+- 计划任务名 `ShiftSchedulerKeepAlive`，`schtasks /Query` 查不到 → 从来没注册过（或者被清过）
+- → 修法：已在本机重新注册（`tools/keepalive/keepalive-run.cmd`，每 10 分钟一次）
+
+**原因三：保活脚本单发一次就判失败。**
+
+- Render 冷启动期间**连接会被直接 reset，而不是挂起**：
+  实测第 1 次 TLS 握手前被断开（15.7s），第 2/3/4 次 21 秒左右连接被重置、错误信息为空；
+- 老脚本一次失败就放弃 → 要等下一个 10 分钟周期才可能醒；
+- → 修法：改成「一轮最多 5 次、间隔 8 秒重试」（`pingRound()`），并加日志文件
+  `tools/keepalive/keepalive.log`（只留最近 200 行，写 UTF-8 BOM 让 PowerShell 不乱码）。
+
+**顺带修掉的坑**：
+
+- 计划任务原来拉起的是**常驻** `keepalive.js`，每 10 分钟多一个进程 → 改为 `--once`（跑完就退）
+- `keepalive-task.bat` 加 `chcp 65001`，中文不再乱码；改用 `keepalive-run.cmd` 避开 schtasks 的引号转义地狱
+- `.gitignore` 加 `tools/keepalive/keepalive.log`
+
+### ③ 本轮改动文件
+
+```
+ M .gitignore
+ M .github/workflows/keep-alive.yml        加 --retry（冷启动连接会被 reset）
+ M backend/public/index.html              入口改外链 + ksView 置顶卡片 + 错误提示加按钮
+ M backend/server.js                      版本号 v8.11.1 -> v8.11.2
+ M miniprogram-member/pages/profile/profile.js   openKsBoard()
+ M miniprogram-member/pages/profile/profile.wxml 入口 bindtap 改 openKsBoard
+ M miniprogram-member/pages/rooms/rooms.js       引用 utils/ks + openKsBoard()
+ M miniprogram-member/pages/rooms/rooms.wxml     顶部加 .ks-link 卡片
+ M miniprogram-member/pages/rooms/rooms.wxss     .ks-link 样式
+ M miniprogram-member/utils/version.js     v8.11.1 -> v8.11.2
+ M tools/keepalive/keepalive.js            重试 + 日志 + --once
+ M tools/keepalive/keepalive-task.bat      chcp 65001 + --once
+?? tools/keepalive/keepalive-run.cmd       计划任务入口（避免 schtasks 引号问题）
+?? miniprogram-member/utils/ks.js          看板地址 + 复制链接
+```
+
+### ④ 测试
+
+- `verify_ks_static.js` 扩展第 ⑪ 组（v8.11.2）：utils/ks.js、profile 入口、rooms 顶部按钮、
+  keepalive 重试逻辑、workflow 带 --retry；第 ⑨ 组改成校验「校内网 + 看板按钮」
+- `verify_ks_mp_logic.js` 改 `errorTextOf(UNREACHABLE)` 断言（指向「打开教务系统课室看板」）
+- `verify_ks_e2e.js` / `verify_ks_collector_link.js`：**课室数量不再写死 59** ——
+  教务系统会随学期增删课室（实测 2026-12-09 那周从 59 变 58），改为校验
+  「rooms.length >= 50」和「stats.roomCount 与 rooms.length 一致」
+
+### ⑤ 已知遗留
+
+- GitHub Actions 的 schedule 高峰期可能延迟 15~60 分钟，超过 Render 的 15 分钟窗口，
+  所以它只是冗余层。**主方案建议用 cron-job.org / UptimeRobot**（每 10 分钟 GET /api/health），
+  电脑关了也不影响；本机计划任务作为第二层。
+- 本机计划任务依赖这台电脑开机且不睡眠。

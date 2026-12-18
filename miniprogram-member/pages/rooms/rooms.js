@@ -9,6 +9,7 @@
 //   所以正常情况下任何网络下都能看到数据。
 //   只有服务端连不上教务系统时，才会显示连接失败提示。
 const { request, requireUser, toast } = require('../../utils/api')
+const { copyKsBoardLink } = require('../../utils/ks')
 
 function todayStr() {
   const d = new Date()
@@ -27,7 +28,7 @@ function errorTextOf(code, msg) {
   if (code === 'UNREACHABLE') {
     return {
       title: '暂时读不到课室占用数据',
-      detail: '课室占用数据来自学院教务系统（只在校内网可访问），需要一台在校园网内的采集器来读取。如果你的电脑现在就在校园网，可以运行项目里的采集器（tools/ks-collector），它会把数据提供给本系统。详细配置见 AGENTS.md 的 v8.11.1 章节。'
+      detail: '本系统的服务器在境外，读不到只在校内网可访问的教务系统。点上面的「打开教务系统课室看板」按钮，直接在教务系统里查看（只要你的设备在校园网里就能看）。'
     }
   }
   if (code === 'PARSE_FAILED') {
@@ -109,6 +110,11 @@ Page({
 
   reload() {
     this.loadRooms()
+  },
+
+  // v8.11.2：复制教务系统课室看板链接（小程序不能直接打开外部网页）
+  openKsBoard() {
+    copyKsBoardLink()
   },
 
   loadRooms() {

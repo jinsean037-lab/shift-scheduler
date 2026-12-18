@@ -1791,8 +1791,8 @@ body {
         <a class="nav-item" data-page="messages" id="navMessages" onclick="switchTab('messages')">
           <span class="nav-icon">10</span><span>搭子消息</span><span class="unread-badge" id="msgUnreadBadge" style="display:none"></span>
         </a>
-        <a class="nav-item" data-page="rooms" id="navRooms" onclick="switchTab('rooms')">
-          <span class="nav-icon">11</span><span>课室占用</span>
+        <a class="nav-item" data-page="rooms" id="navRooms" onclick="openKsBoard(event)" title="在新标签页打开教务系统课室看板（只在校内网可访问）">
+          <span class="nav-icon">11</span><span>课室占用</span><span style="margin-left:auto;font-size:12px;color:#b8860b">↗</span>
         </a>
         <div class="nav-group-title" id="adminNavGroupTitle" style="display:none">管理功能</div>
         <div class="nav-item nav-admin" id="adminNavItem" style="display:none" onclick="toggleAdminSubmenu()">
@@ -1928,6 +1928,20 @@ body {
         <div class="page-title-row">
           <h2>课室占用</h2>
           <p class="page-subtitle">来自学院教务系统的课室占用看板：查看每天各课室的占用情况</p>
+        </div>
+
+        <!-- v8.11.2：主入口 —— 直接跳转教务系统原看板（只在校内网可访问） -->
+        <div class="section-card" style="border:2px solid #e8c88a;background:#fffaf0;margin-bottom:16px">
+          <div style="display:flex;gap:18px;align-items:center;flex-wrap:wrap">
+            <div style="flex:1;min-width:260px">
+              <h3 style="margin:0 0 8px;color:#b8860b;font-size:16px">打开教务系统课室看板</h3>
+              <p style="margin:0;font-size:13px;color:#555;line-height:1.8">
+                课室占用数据在学院教务系统上，<b>只在校内网可访问</b>。点右边按钮在新标签页直接打开原看板，最省事。<br>
+                下面是在系统内查看的版本，需要一台跑在校园网里的采集器才能读到数据。
+              </p>
+            </div>
+            <button onclick="openKsBoard()" style="padding:11px 20px;background:linear-gradient(135deg,#b8860b,#d4a017);color:#fff;border:none;border-radius:8px;font-size:14px;font-weight:700;cursor:pointer;white-space:nowrap">↗ 打开教务系统看板</button>
+          </div>
         </div>
 
         <!-- 操作栏 -->
@@ -6394,6 +6408,16 @@ function wtGoCheckin(dateStr) {
 let ksData = null;
 let ksDate = '';
 
+// v8.11.2：教务系统课室看板地址
+// 只在校内网可访问。最省事的用法就是点一下直接在新标签页打开原看板，
+// 不经过本系统 —— 省掉「服务端出网到 CERNET」这个做不到的前提。
+const KS_BOARD_URL = 'http://202.116.92.49/LookKSInfo';
+
+function openKsBoard(e) {
+  if (e && e.preventDefault) e.preventDefault();
+  window.open(KS_BOARD_URL, '_blank', 'noopener');
+}
+
 function ksTodayStr() {
   const d = new Date();
   const p = n => (n < 10 ? '0' : '') + n;
@@ -6438,10 +6462,9 @@ function ksErrorHtml(data) {
   let title, tip;
   if (code === 'UNREACHABLE') {
     title = '暂时读不到课室占用数据';
-    tip = '课室占用数据来自学院教务系统（只在校内网可访问），需要一台<b>在校园网内</b>的采集器来读取。<br>'
-        + '如果你的电脑现在就在校园网，可以运行项目里的采集器（<code>tools/ks-collector</code>），'
-        + '它会把数据提供给本系统。<br>'
-        + '详细配置见 AGENTS.md 的 v8.11.1 章节。';
+    tip = '课室占用数据来自学院教务系统（只在校内网可访问），本系统的服务器在境外，读不到它。<br>'
+        + '最省事的办法：点下面按钮<b>直接打开教务系统的课室看板</b>（只要你的设备在校园网里就能看）。<br>'
+        + '如果要在本系统里显示，就需要一台跑在校园网内的采集器（<code>tools/ks-collector</code>）。';
   } else if (code === 'PARSE_FAILED') {
     title = '课室数据格式有变化';
     tip = '教务系统的课室看板可能改版了，暂时无法读取。<br>请把这个提示截图发给我，我来适配。';
@@ -6453,6 +6476,7 @@ function ksErrorHtml(data) {
     '<h3 style="margin:0 0 12px;color:#b8860b;font-size:17px">' + escapeHtml(title) + '</h3>' +
     '<p style="font-size:14px;color:#555;line-height:1.8;margin:0 0 10px">' + tip + '</p>' +
     '<p style="font-size:12px;color:#999;margin:0 0 14px">技术信息：' + escapeHtml(msg) + '</p>' +
+    '<button onclick="openKsBoard()" style="padding:11px 20px;background:linear-gradient(135deg,#b8860b,#d4a017);color:#fff;border:none;border-radius:8px;font-size:14px;font-weight:700;cursor:pointer;margin-right:8px">↗ 打开教务系统看板</button>' +
     '<button class="quick-btn quick-btn-primary" onclick="loadKsRooms()">重新加载</button>' +
   '</div>';
 }

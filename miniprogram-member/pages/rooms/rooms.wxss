@@ -1,5 +1,41 @@
 /* v8.11 小程序端 · 课室占用查询 */
 
+/* v8.11.2：教务系统看板链接卡片 */
+.ks-link {
+  display: flex;
+  align-items: center;
+  gap: 20rpx;
+  padding: 24rpx 28rpx;
+  border: 2rpx solid #f0d9a8;
+  background: #fffaf0;
+}
+
+.ks-link-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.ks-link-title {
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #b8860b;
+  margin-bottom: 8rpx;
+}
+
+.ks-link-desc {
+  font-size: 22rpx;
+  color: #8b7b5a;
+  line-height: 1.6;
+}
+
+.ks-link-btn {
+  flex-shrink: 0;
+  margin: 0;
+  padding: 0 28rpx;
+  line-height: 2.6;
+  font-size: 26rpx;
+}
+
 /* 顶部操作条 */
 .ks-bar {
   padding: 24rpx 28rpx 20rpx;

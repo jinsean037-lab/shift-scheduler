@@ -472,7 +472,7 @@ app.get('/api/health', (req, res) => {
   res.json({
     ok: true,
     time: new Date().toISOString(),
-    version: 'v8.11.1',
+    version: 'v8.11.2',
     db: dbClient ? 'mongo' : (useFileFallback ? 'file' : 'connecting'),
     uptime: Math.round(process.uptime())
   })

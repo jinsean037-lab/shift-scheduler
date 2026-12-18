@@ -37,11 +37,11 @@
     <view class="arrow">›</view>
   </view>
 
-  <!-- v8.11 课室占用查询：看哪天哪个教室空着 -->
-  <view class="card row menu-card" bindtap="goRooms">
+  <!-- v8.11.2 课室占用：主入口改成教务系统看板链接（只在校内网可访问） -->
+  <view class="card row menu-card" bindtap="openKsBoard">
     <view class="menu-text">
       <view class="card-title"><view class="card-bar"></view>课室占用</view>
-      <view class="muted">查看每天各课室的占用情况（来自学院教务系统）</view>
+      <view class="muted">打开教务系统的课室看板，查看每天各课室的占用情况（需在校内网）</view>
     </view>
     <view class="arrow">›</view>
   </view>

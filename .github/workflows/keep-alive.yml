@@ -3,8 +3,20 @@ name: Keep Render Alive
 # Render 免费实例 15 分钟无入站请求就会休眠，唤醒要 ~50 秒。
 # 每 10 分钟 ping 一次 /api/health，让实例永不休眠。
 #
+# ★ 重要：GitHub 的定时 workflow **只在默认分支（default branch）上生效**。
+#   本仓库默认分支是 main，而这份文件原来只存在于 v6.0 分支 ——
+#   结果这个保活**从来没运行过**。修法二选一：
+#     ① 把这份文件也放到 main 分支（现在已做，main 上也有同名文件）；
+#     ② 或者在 GitHub Settings → Pages/Branches 里把默认分支改成 v6.0。
+#   建议同时做 ①，两条链路互为冗余。
+#
+# ★ 冷启动期间 Render 会直接 reset 连接（不是挂起），所以必须带重试：
+#   实测第 1 次握手被断开、第 2/3/4 次 21 秒左右连接被重置，
+#   等更久后单发一次就成功（/api/health 返回 uptime=9）。
+#   没有重试的话，每次冷启动都要等下一个 10 分钟周期才可能醒。
+#
 # ⚠️ 已知局限：GitHub Actions 的 schedule 在高峰期可能延迟 15~60 分钟，
-# 超过 Render 的 15 分钟窗口，那时这个 job 救不了场。
+#   超过 Render 的 15 分钟窗口，那时这个 job 救不了场。
 #    → 主方案请用 cron-job.org / UptimeRobot（见 AGENTS.md）
 #    → 本 workflow 作为辅助冗余层
 on:
@@ -19,4 +31,6 @@ jobs:
       - name: Ping health endpoint
         run: |
           curl -s -o /dev/null -w "status=%{http_code} time=%{time_total}s\n" \
-            --max-time 90 "https://shift-scheduler-93l6.onrender.com/api/health"
+            --max-time 90 \
+            --retry 5 --retry-delay 8 --retry-all-errors \
+            "https://shift-scheduler-93l6.onrender.com/api/health"

@@ -4,3 +4,4 @@ backend/data/store.json
 srv.*.log
 _add_debug_route.js
 preview/
+tools/keepalive/keepalive.log

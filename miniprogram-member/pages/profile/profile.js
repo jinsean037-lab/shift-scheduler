@@ -6,6 +6,7 @@
 const { requireUser, toast, clearCache, getDiagLog, clearDiagLog, adminRequest } = require('../../utils/api')
 const tabbar = require('../../utils/tabbar')
 const version = require('../../utils/version')
+const { copyKsBoardLink } = require('../../utils/ks')
 
 // v8.10.6：把 ISO(UTC) 时间转成北京时间显示
 // 之前直接 slice 截字符串，显示的是 UTC 时间（比北京时间少 8 小时），看着很费解。
@@ -206,7 +207,25 @@ Page({
   goPassword() {
     wx.navigateTo({ url: '/pages/password/password' })
   },
-  // v8.11：课室占用查询（助理端）
+  // v8.11.2：课室占用 —— 主入口改成「教务系统看板链接」
+  // 小程序不能直接打开外部网页（web-view 业务域名要 ICP 备案），
+  // 所以点一下先复制链接，同学粘贴到浏览器/微信里打开即可（需在校园网环境）。
+  openKsBoard() {
+    wx.showModal({
+      title: '教务系统课室看板',
+      content: '课室占用看板在学院教务系统上，只在校内网可访问。小程序不能直接打开外部网页，已为你复制链接，粘贴到浏览器即可查看。',
+      confirmText: '复制链接',
+      cancelText: '系统内查看',
+      success: (res) => {
+        if (res.confirm) {
+          copyKsBoardLink()
+        } else if (res.cancel) {
+          wx.navigateTo({ url: '/pages/rooms/rooms' })
+        }
+      }
+    })
+  },
+  // v8.11：课室占用查询（助理端）—— 系统内查看（备用，需要校园网采集器）
   goRooms() {
     wx.navigateTo({ url: '/pages/rooms/rooms' })
   },

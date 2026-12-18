@@ -1,4 +1,13 @@
 <view class="page">
+  <!-- v8.11.2：主入口 —— 直接给教务系统原看板的链接（只在校内网可访问） -->
+  <view class="card ks-link">
+    <view class="ks-link-text">
+      <view class="ks-link-title">教务系统课室看板</view>
+      <view class="ks-link-desc">点下面的按钮复制看板链接，粘贴到浏览器打开（需要你在校园网环境里）</view>
+    </view>
+    <button class="btn btn-main ks-link-btn" bindtap="openKsBoard">打开看板</button>
+  </view>
+
   <!-- 顶部：日期 + 教学楼 -->
   <view class="card ks-bar">
     <view class="ks-bar-row">
