@@ -472,7 +472,7 @@ app.get('/api/health', (req, res) => {
   res.json({
     ok: true,
     time: new Date().toISOString(),
-    version: 'v8.11.2',
+    version: 'v8.12.0',
     db: dbClient ? 'mongo' : (useFileFallback ? 'file' : 'connecting'),
     uptime: Math.round(process.uptime())
   })
@@ -2203,6 +2203,115 @@ const SLOT_STANDARD_WINDOWS = {
   pm2: { startMin:  960, endMin: 1050 },  // 16:00-17:30
 }
 
+// ========== v8.12.0 连续两班合并 ==========
+// 背景：成员今天被排了「14:30-16:00 + 16:00-17:30」这种两班连排，
+//       原实现要在 16:00 再签到一次，中途还会同时收到「签退提醒 + 签到提醒」。
+// 判定规则：前班 endMin === 后班 startMin（无缝衔接）才算连续：
+//   am1(8:00-10:00) + am2(10:00-12:00) → 上午段 8:00-12:00
+//   pm1(14:30-16:00) + pm2(16:00-17:30) → 下午段 14:30-17:30
+// 合并之后：只签到一次、只签退一次；衔接时刻不再发提醒；评价仍按单班分开。
+const SLOT_SEGMENT_GROUPS = (function () {
+  const order = ['am1', 'am2', 'pm1', 'pm2']
+  const groups = []
+  let cur = null
+  for (const sid of order) {
+    const w = SLOT_STANDARD_WINDOWS[sid]
+    if (!w) continue
+    if (cur && cur.endMin === w.startMin) {
+      cur.slotIds.push(sid)
+      cur.endMin = w.endMin
+    } else {
+      cur = { slotIds: [sid], startMin: w.startMin, endMin: w.endMin }
+      groups.push(cur)
+    }
+  }
+  return groups.map(g => ({
+    id: 'seg-' + g.slotIds.join('-'),
+    slotIds: g.slotIds,
+    startMin: g.startMin,
+    endMin: g.endMin
+  }))
+})()
+
+// 某个 slot 属于哪一段（连续两班）
+function getSlotSegmentGroup(slotId) {
+  if (!slotId) return null
+  for (const g of SLOT_SEGMENT_GROUPS) {
+    if (g.slotIds.indexOf(slotId) >= 0) return g
+  }
+  return null
+}
+
+// 两个 slot 是否属于同一段
+function isSameSlotSegment(a, b) {
+  const ga = getSlotSegmentGroup(a)
+  const gb = getSlotSegmentGroup(b)
+  return !!(ga && gb && ga.id === gb.id)
+}
+
+// 构造一个「值班段」
+// merged = true 表示这是两班合并段（只签到一次、只签退一次）
+function makeDutySegment(slotIds, startMin, endMin, merged) {
+  const firstSlot = slotIds[0]
+  const lastSlot = slotIds[slotIds.length - 1]
+  const firstCheckin = SLOT_CHECKIN_WINDOWS[firstSlot] || {}
+  const lastCheckin = SLOT_CHECKIN_WINDOWS[lastSlot] || {}
+  const firstCheckout = SLOT_CHECKOUT_WINDOWS[firstSlot] || {}
+  const lastCheckout = SLOT_CHECKOUT_WINDOWS[lastSlot] || {}
+  return {
+    id: 'seg-' + slotIds.join('-'),
+    slotIds: slotIds.slice(),
+    firstSlot,
+    lastSlot,
+    merged: !!merged,
+    startMin,
+    endMin,
+    label: minutesToHHMM(startMin) + '-' + minutesToHHMM(endMin),
+    // 签到窗口：首班开始前 15 分钟 ~ 末班结束（合并段允许中途补签）
+    checkinWindow: {
+      start: firstCheckin.start || '',
+      end: (merged ? lastCheckin.end : firstCheckin.end) || ''
+    },
+    // 签退窗口：合并段要等最后一班开始了才能签退，避免中途误签退丢掉后一班
+    checkoutWindow: {
+      start: (merged ? lastCheckout.start : firstCheckout.start) || '',
+      end: lastCheckout.end || ''
+    }
+  }
+}
+
+// 成员在指定日期的「值班段」列表
+// 只有当连续两班都在该成员当天排班里时，才合并成一段；
+// 否则按单班处理（原来就是一个班一个班打卡）。
+function getMemberDutySegments(store, date, name) {
+  const memberSlots = getMemberScheduledSlots(store, date, name)
+  const segments = []
+  for (const g of SLOT_SEGMENT_GROUPS) {
+    const mine = g.slotIds.filter(sid => memberSlots.indexOf(sid) >= 0)
+    if (!mine.length) continue
+    if (mine.length === g.slotIds.length) {
+      segments.push(makeDutySegment(g.slotIds, g.startMin, g.endMin, true))
+    } else {
+      for (const sid of mine) {
+        const w = SLOT_STANDARD_WINDOWS[sid]
+        segments.push(makeDutySegment([sid], w.startMin, w.endMin, false))
+      }
+    }
+  }
+  segments.sort((a, b) => a.startMin - b.startMin)
+  return segments
+}
+
+// 成员当天某个 slot 所在的值班段（没有段就返回 null）
+function getMemberDutySegmentForSlot(store, date, name, slotId) {
+  if (!slotId) return null
+  const segs = getMemberDutySegments(store, date, name)
+  for (const seg of segs) {
+    if (seg.slotIds.indexOf(slotId) >= 0) return seg
+  }
+  return null
+}
+
 // 跨天配对判定：配对时长超过这个阈值视为错配（应改补签退时间），强制按 slot 截断
 const MAX_PAIR_DURATION_MIN = 240  // 4 小时
 
@@ -2273,9 +2382,54 @@ function hasCheckoutForCheckin(checkins, checkinRecord) {
   return checkins.some(c => {
     if (c.name !== checkinRecord.name || c.date !== checkinRecord.date || c.type !== 'out') return false
     if (c.isSupp) return timeToMinutes(c.time) >= inMin
-    if ((c.slotId || '') !== (checkinRecord.slotId || '')) return false
-    return timeToMinutes(c.time) >= inMin
+    const outSlot = c.slotId || ''
+    const inSlot = checkinRecord.slotId || ''
+    if (outSlot === inSlot) return timeToMinutes(c.time) >= inMin
+    // v8.12.0：连续两班合并后，签到记首班、签退记末班 → 同段内也算闭合
+    if (outSlot && inSlot && isSameSlotSegment(outSlot, inSlot)) return timeToMinutes(c.time) >= inMin
+    return false
   })
+}
+
+// 该成员在这一段里是否已经签到过
+function hasCheckinInSegment(checkins, name, date, seg) {
+  return checkins.some(c => (
+    c.name === name &&
+    c.date === date &&
+    c.type === 'in' &&
+    seg.slotIds.indexOf(c.slotId || '') >= 0
+  ))
+}
+
+// 该成员在这一段里最近一次「还没闭合」的签到
+function findOpenCheckinInSegment(checkins, name, date, seg) {
+  return checkins
+    .filter(c => c.name === name && c.date === date && c.type === 'in' && seg.slotIds.indexOf(c.slotId || '') >= 0)
+    .sort((a, b) => String(b.time || '').localeCompare(String(a.time || '')))
+    .find(c => !hasCheckoutForCheckin(checkins, c)) || null
+}
+
+// 该成员今天最近一次签到（不管有没有签退）
+function findLatestCheckinOfDay(checkins, name, date) {
+  return checkins
+    .filter(c => c.name === name && c.date === date && c.type === 'in')
+    .sort((a, b) => String(b.time || '').localeCompare(String(a.time || '')))[0] || null
+}
+
+// 这一段里已经存在的签退记录（优先正常签退，其次时间最晚）
+function findCheckoutInSegment(checkins, inRecord, seg) {
+  const inMin = timeToMinutes(inRecord.time)
+  const slots = seg ? seg.slotIds : [inRecord.slotId || '']
+  const cands = checkins.filter(c => (
+    c.name === inRecord.name &&
+    c.date === inRecord.date &&
+    c.type === 'out' &&
+    ((c.isSupp && !c.slotId) || slots.indexOf(c.slotId || '') >= 0) &&
+    timeToMinutes(c.time) >= inMin
+  ))
+  const normal = cands.filter(c => !c.isSupp)
+  const pool = normal.length ? normal : cands
+  return pool.sort((a, b) => timeToMinutes(b.time) - timeToMinutes(a.time))[0] || null
 }
 
 function findOpenCheckin(checkins, name, date, slotId) {
@@ -2358,8 +2512,13 @@ function autoCloseExpiredCheckins(store, nowDate) {
   let changed = false
   for (const record of checkins.slice()) {
     if (record.type !== 'in' || !record.slotId || hasCheckoutForCheckin(checkins, record)) continue
-    const checkoutWin = SLOT_CHECKOUT_WINDOWS[record.slotId]
-    const standardWin = SLOT_STANDARD_WINDOWS[record.slotId]
+    // v8.12.0：连续两班合并时，按「整段」判断过期（签退记末班）
+    const seg = getMemberDutySegmentForSlot(store, record.date, record.name, record.slotId)
+    const effSlot = seg ? seg.lastSlot : record.slotId
+    const checkoutWin = SLOT_CHECKOUT_WINDOWS[effSlot]
+    const standardWin = seg
+      ? { startMin: seg.startMin, endMin: seg.endMin }
+      : SLOT_STANDARD_WINDOWS[record.slotId]
     if (!checkoutWin || !standardWin) continue
     const expired = record.date < today || (record.date === today && nowHHMM > checkoutWin.end)
     if (!expired) continue
@@ -2370,7 +2529,7 @@ function autoCloseExpiredCheckins(store, nowDate) {
       date: record.date,
       time: autoTime,
       type: 'out',
-      slotId: record.slotId,
+      slotId: effSlot,
       lat: null,
       lng: null,
       autoCheckout: true,
@@ -2501,10 +2660,13 @@ function getMemberTodayStatus(store, name, nowDate) {
       const checkoutWin = SLOT_CHECKOUT_WINDOWS[slotId]
       const inWindow = !!(checkinWin && nowHHMM >= checkinWin.start && nowHHMM <= checkinWin.end)
       const outWindow = !!(checkoutWin && nowHHMM >= checkoutWin.start && nowHHMM <= checkoutWin.end)
+      const standard = SLOT_STANDARD_WINDOWS[slotId] || null
       return {
         ...s,
         day: s.day || todayWeekday || dateToWeekday(today),
         slotId,
+        startMin: standard ? standard.startMin : null,
+        endMin: standard ? standard.endMin : null,
         status,
         statusText: status === 'completed' ? '已签退' : status === 'in_progress' ? '值班中' : '未签到',
         checkinAt: latestIn ? latestIn.time : null,
@@ -2513,7 +2675,51 @@ function getMemberTodayStatus(store, name, nowDate) {
         canCheckout: status === 'in_progress' && outWindow
       }
     })
-  return { date: today, weekday: todayWeekday || dateToWeekday(today), notice, shifts }
+  // v8.12.0：段级状态 —— 连续两班合并成一段，只签到一次、只签退一次
+  const segments = buildTodaySegments(store, name, today, todayWeekday, nowHHMM)
+  return { date: today, weekday: todayWeekday || dateToWeekday(today), notice, shifts, segments }
+}
+
+// v8.12.0：段级状态（连续两班合并后的一段）
+function buildTodaySegments(store, name, date, weekday, nowHHMM) {
+  const checkins = store.checkins || []
+  return getMemberDutySegments(store, date, name).map(seg => {
+    const records = checkins
+      .filter(c => c.name === name && c.date === date && seg.slotIds.indexOf(c.slotId || '') >= 0)
+      .sort((a, b) => String(a.time || '').localeCompare(String(b.time || '')))
+    let latestIn = null
+    let latestOut = null
+    for (const record of records) {
+      if (record.type === 'in') latestIn = record
+      else if (record.type === 'out' && (!latestIn || timeToMinutes(record.time) >= timeToMinutes(latestIn.time))) latestOut = record
+    }
+    // 合并段中途就签退了 → 仍算「值班中」，下班还能再签一次
+    const earlyOut = !!(latestOut && seg.merged && timeToMinutes(latestOut.time) < seg.endMin)
+    const outWindowClosed = !!(seg.checkoutWindow.end && nowHHMM > seg.checkoutWindow.end)
+    let status = 'pending'
+    if (latestIn && latestOut && (!earlyOut || outWindowClosed)) status = 'completed'
+    else if (latestIn) status = 'in_progress'
+    const inWindow = !!(seg.checkinWindow.start && nowHHMM >= seg.checkinWindow.start && nowHHMM <= seg.checkinWindow.end)
+    const outWindow = !!(seg.checkoutWindow.start && nowHHMM >= seg.checkoutWindow.start && nowHHMM <= seg.checkoutWindow.end)
+    return {
+      id: seg.id,
+      slotId: seg.firstSlot,
+      slotIds: seg.slotIds,
+      slotLabel: seg.label,
+      label: seg.label,
+      day: weekday || dateToWeekday(date),
+      date,
+      merged: seg.merged,
+      startMin: seg.startMin,
+      endMin: seg.endMin,
+      status,
+      statusText: status === 'completed' ? '已签退' : status === 'in_progress' ? '值班中' : '未签到',
+      checkinAt: latestIn ? latestIn.time : null,
+      checkoutAt: latestOut ? latestOut.time : null,
+      canCheckin: status === 'pending' && inWindow,
+      canCheckout: status === 'in_progress' && outWindow
+    }
+  })
 }
 
 app.get('/api/member/today-status', async (req, res) => {
@@ -2750,17 +2956,27 @@ app.post('/api/checkin', async (req, res) => {
     const today = getBeijingDateString()
     const autoChanged = autoCloseExpiredCheckins(store, now)
     if (autoChanged) await writeStore({ checkins: store.checkins })
-    // 检查是否在排班时间窗口内（北京时间）
-    const slots = getTodaySlots(store, name)
-    if (slots.length === 0) return res.json({ ok: false, msg: '当前不在签到时间内（班次开始前15分钟至班次结束），无法签到' })
+    // v8.12.0：按「值班段」判定（连续两班合并成一段，只需签到一次）
+    const nowHHMM = getBeijingTimeHHMM()
+    const segments = getMemberDutySegments(store, today, name)
+    // 兜底：拿不到值班段（排班周期未确认等）→ 退回逐班签到窗口
+    const fallbackSegments = segments.length ? [] : getTodaySlots(store, name).map(s => {
+      const standard = SLOT_STANDARD_WINDOWS[s.slotId] || { startMin: 0, endMin: 0 }
+      return makeDutySegment([s.slotId], standard.startMin, standard.endMin, false)
+    })
+    const openSegments = segments.concat(fallbackSegments)
+      .filter(s => nowHHMM >= s.checkinWindow.start && nowHHMM <= s.checkinWindow.end)
+    if (openSegments.length === 0) {
+      return res.json({ ok: false, msg: '当前不在签到时间内（班次开始前15分钟至班次结束），无法签到' })
+    }
     const checkins = store.checkins || []
-    const openInCurrentWindow = slots
-      .map(slot => findOpenCheckin(checkins, name, today, slot.slotId))
+    const openInCurrentWindow = openSegments
+      .map(seg => findOpenCheckinInSegment(checkins, name, today, seg))
       .find(Boolean)
     if (openInCurrentWindow) {
       return res.json({ ok: true, msg: '已签到，请勿重复点击', record: openInCurrentWindow, duplicate: true, slotLabel: openInCurrentWindow.slotId })
     }
-    const slot = slots.find(s => !hasCheckinForSlot(checkins, name, today, s.slotId))
+    const slot = openSegments.find(s => !hasCheckinInSegment(checkins, name, today, s))
     if (!slot) {
       return res.json({ ok: true, msg: '该班次已签到，请勿重复点击', duplicate: true })
     }
@@ -2774,10 +2990,11 @@ app.post('/api/checkin', async (req, res) => {
       return res.json({ ok: false, msg: '无法获取你的位置，请在岭南行政中心附近重新尝试并允许定位' })
     }
 
-    const record = { id: `ck_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`, name, date: today, time: now.toISOString(), type: 'in', slotId: slot.slotId, lat: lat || null, lng: lng || null }
+    // v8.12.0：合并段记首班 slotId（工时计算会把整段算进去）
+    const record = { id: `ck_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`, name, date: today, time: now.toISOString(), type: 'in', slotId: slot.firstSlot, lat: lat || null, lng: lng || null }
     checkins.push(record)
     await writeStore({ checkins })
-    res.json({ ok: true, msg: '签到成功', record, slotLabel: slot.slotId })
+    res.json({ ok: true, msg: '签到成功', record, slotLabel: slot.label, segmentId: slot.id })
   } catch (e) {
     res.status(500).json({ ok: false, msg: '服务器错误' })
   }
@@ -2796,13 +3013,16 @@ app.post('/api/checkout', async (req, res) => {
     const today = getBeijingDateString()
     const autoChanged = autoCloseExpiredCheckins(store, now)
     if (autoChanged) await writeStore({ checkins: store.checkins })
-    // 找到最近一次未签退的签到记录
-    const checkinRecord = findOpenCheckin(store.checkins || [], name, today)
+    // v8.12.0：按「值班段」签退 —— 合并段签退记末班 slotId
+    const checkins = store.checkins || []
+    const checkinRecord = findLatestCheckinOfDay(checkins, name, today)
     if (!checkinRecord) {
       return res.json({ ok: false, msg: '请先签到' })
     }
+    const seg = getMemberDutySegmentForSlot(store, today, name, checkinRecord.slotId)
+    const outSlot = seg ? seg.lastSlot : checkinRecord.slotId
     // 检查是否仍在签退时间窗口内（北京时间）
-    const slotWin = SLOT_CHECKOUT_WINDOWS[checkinRecord.slotId]
+    const slotWin = seg ? seg.checkoutWindow : SLOT_CHECKOUT_WINDOWS[checkinRecord.slotId]
     const nowHHMM = getBeijingTimeHHMM()
     if (slotWin && (nowHHMM < slotWin.start || nowHHMM > slotWin.end)) {
       return res.json({ ok: false, msg: '当前不在签退时间内（班次开始后15分钟至结束后1小时），无法签退' })
@@ -2817,12 +3037,26 @@ app.post('/api/checkout', async (req, res) => {
       return res.json({ ok: false, msg: '无法获取你的位置，请在岭南行政中心附近重新尝试并允许定位' })
     }
 
-    const record = { id: `ck_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`, name, date: today, time: now.toISOString(), type: 'out', slotId: checkinRecord.slotId, lat: lat || null, lng: lng || null }
-    const checkins = store.checkins || []
+    // 已经签过退 → 合并段且是「早退」的话允许改签（下班再来签一次）
+    const existingOut = findCheckoutInSegment(checkins, checkinRecord, seg)
+    if (existingOut) {
+      const earlyOut = !!(seg && seg.merged && !existingOut.isSupp && timeToMinutes(existingOut.time) < seg.endMin)
+      if (!earlyOut) {
+        return res.json({ ok: true, msg: '今天已经签退过了', record: existingOut, duplicate: true })
+      }
+      existingOut.time = now.toISOString()
+      existingOut.lat = lat || null
+      existingOut.lng = lng || null
+      await writeStore({ checkins })
+      res.json({ ok: true, msg: '签退时间已更新为现在', record: existingOut, updated: true })
+      return
+    }
+
+    const record = { id: `ck_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`, name, date: today, time: now.toISOString(), type: 'out', slotId: outSlot, lat: lat || null, lng: lng || null }
     checkins.push(record)
     const updates = { checkins }
     let autoOvertime = null
-    const overtimeHours = calculateAutoOvertimeHours(checkinRecord.slotId, checkinRecord.time, record.time)
+    const overtimeHours = calculateAutoOvertimeHours(outSlot, checkinRecord.time, record.time)
     if (overtimeHours > 0) {
       const overtimes = store.overtimes || []
       autoOvertime = {
@@ -2830,7 +3064,7 @@ app.post('/api/checkout', async (req, res) => {
         name,
         date: today,
         hours: overtimeHours,
-        content: `加班：${getSlotLabel(store, checkinRecord.slotId)}签退超出标准班次，系统自动补报${overtimeHours}小时`,
+        content: `加班：${seg ? seg.label : getSlotLabel(store, outSlot)}签退超出标准班次，系统自动补报${overtimeHours}小时`,
         status: 'pending',
         source: 'auto_checkout_overtime',
         checkinId: checkinRecord.id || '',
@@ -2844,7 +3078,7 @@ app.post('/api/checkout', async (req, res) => {
     const msg = autoOvertime
       ? `签退成功，超出标准班次的${autoOvertime.hours}小时已自动申请补报`
       : '签退成功'
-    res.json({ ok: true, msg, record, autoOvertime })
+    res.json({ ok: true, msg, record, autoOvertime, segmentId: seg ? seg.id : '' })
   } catch (e) {
     res.status(500).json({ ok: false, msg: '服务器错误' })
   }
@@ -3879,30 +4113,53 @@ async function runAttendanceReminderTick(now = new Date()) {
   const checkins = store.checkins || []
   let changed = false
 
+  // v8.12.0：按「值班段」发提醒 —— 连续两班合并后，
+  //   只在整段开始前发一次签到提醒、整段结束后发一次签退提醒，
+  //   两班衔接的那个时刻不再发任何提醒（原来会同时收到签退 + 签到两条）。
+  const memberSegments = {}
   for (const slot of slots) {
     const slotId = slot.id
-    const standard = SLOT_STANDARD_WINDOWS[slotId]
-    if (!standard) continue
+    if (!SLOT_STANDARD_WINDOWS[slotId]) continue
     const members = getEffectiveSlotMembers(store, dateStr, weekday, slotId)
     if (!members.length) continue
-
-    if (isReminderWindow(nowMin, standard.startMin)) {
-      for (const name of members) {
-        if (hasCheckinByMinute(checkins, name, dateStr, slotId, standard.startMin)) continue
-        changed = await recordAttendanceReminder(store, dateStr, slotId, 'missedCheckin', name, 'missedCheckin', {
-          name3: { value: truncateWechatValue(name, 10) },
-          time23: { value: formatWechatDateTime(dateStr, standard.startMin) }
-        }) || changed
+    for (const name of members) {
+      if (!memberSegments[name]) memberSegments[name] = []
+      const segs = getMemberDutySegments(store, dateStr, name)
+      for (const seg of segs) {
+        if (!memberSegments[name].some(s => s.id === seg.id)) memberSegments[name].push(seg)
       }
     }
+  }
 
-    if (isReminderWindow(nowMin, standard.endMin)) {
-      for (const name of members) {
-        const openCheckin = findOpenCheckin(checkins, name, dateStr, slotId)
-        if (!openCheckin || hasCheckoutForSlot(checkins, name, dateStr, slotId)) continue
-        changed = await recordAttendanceReminder(store, dateStr, slotId, 'missedCheckout', name, 'missedCheckout', {
-          time5: { value: formatWechatDateTime(dateStr, standard.endMin) },
-          thing4: { value: truncateWechatValue(`${slot.label || slotId} 请及时签退`, 20) }
+  for (const name of Object.keys(memberSegments)) {
+    for (const seg of memberSegments[name]) {
+      if (isReminderWindow(nowMin, seg.startMin)) {
+        const signed = checkins.some(c => (
+          c.name === name &&
+          c.date === dateStr &&
+          c.type === 'in' &&
+          seg.slotIds.indexOf(c.slotId || '') >= 0 &&
+          timeToMinutes(c.time) <= seg.startMin
+        ))
+        if (signed) continue
+        changed = await recordAttendanceReminder(store, dateStr, seg.firstSlot, 'missedCheckin', name, 'missedCheckin', {
+          name3: { value: truncateWechatValue(name, 10) },
+          time23: { value: formatWechatDateTime(dateStr, seg.startMin) }
+        }) || changed
+      }
+
+      if (isReminderWindow(nowMin, seg.endMin)) {
+        const openCheckin = findOpenCheckinInSegment(checkins, name, dateStr, seg)
+        if (!openCheckin) continue
+        const existing = findCheckoutInSegment(checkins, openCheckin, seg)
+        if (existing) {
+          // 合并段中途就签退了 → 还需要下班再签一次，照样提醒
+          const earlyOut = seg.merged && !existing.isSupp && timeToMinutes(existing.time) < seg.endMin
+          if (!earlyOut) continue
+        }
+        changed = await recordAttendanceReminder(store, dateStr, seg.lastSlot, 'missedCheckout', name, 'missedCheckout', {
+          time5: { value: formatWechatDateTime(dateStr, seg.endMin) },
+          thing4: { value: truncateWechatValue(`${seg.label} 请及时签退`, 20) }
         }) || changed
       }
     }
@@ -4461,7 +4718,10 @@ function calculateMemberWorkTime(store, name, year, month) {
     const SLOT_BUF = 15  // 配对覆盖判定的 buffer（与 slotByInTime 对齐）
 
     mergedPairs.forEach(mp => {
-      const pairSlotIds = Array.from(new Set(mp.slots.map(s => s.slotId).filter(Boolean)))
+      // v8.12.0：连续两班合并后，签到记首班、签退记末班 → 两个 slot 都要参与工时分配
+      const pairSlotIds = Array.from(new Set(
+        mp.slots.map(s => s.slotId).concat([mp.lastOut ? mp.lastOut.slotId : null]).filter(Boolean)
+      ))
       const scopedScheduledSlots = pairSlotIds.length > 0
         ? scheduledSlots.filter(sid => pairSlotIds.includes(sid))
         : scheduledSlots
@@ -4547,7 +4807,16 @@ function calculateMemberWorkTime(store, name, year, month) {
         const slotBreakdown = []
         const inMin = timeToMinutes(mp.firstIn.time)
 
-        if (scheduledSlots.length === 0) {
+        // v8.12.0：合并段（两班连排）只签到一次时，按整段估算，否则会漏掉后一班
+        const dutySeg = getMemberDutySegmentForSlot(store, date, name, mp.firstIn && mp.firstIn.slotId)
+        if (dutySeg && dutySeg.merged) {
+          for (const sid of dutySeg.slotIds) {
+            const h = SLOT_HOURS[sid] || 2
+            const rounded = Math.ceil(h * 2) / 2
+            estHours += rounded
+            slotBreakdown.push({ slotId: sid, hours: rounded })
+          }
+        } else if (scheduledSlots.length === 0) {
           // 没排班：按 in-time 推断（与原来行为一致）
           const fallbackSid = (mp.firstIn && mp.firstIn.slotId) || slotByInTime(mp.firstIn.time)
           const sid = fallbackSid || 'am1'

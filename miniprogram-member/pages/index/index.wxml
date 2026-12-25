@@ -16,12 +16,12 @@
       <view class="card-title"><view class="card-bar"></view>今日班次</view>
       <view class="card-meta">{{todayText}}</view>
     </view>
-    <block wx:if="{{todayShifts.length}}">
-      <view class="shift-row" wx:for="{{todayShifts}}" wx:key="key">
+    <block wx:if="{{todaySegments.length}}">
+      <view class="shift-row" wx:for="{{todaySegments}}" wx:key="key">
         <view class="shift-time">{{item.slotLabel}}</view>
         <view class="shift-body">
           <view class="shift-main">{{item.day}}值班</view>
-          <view class="shift-note">{{item.date || '当前周期'}}</view>
+          <view class="shift-note">{{item.date || '当前周期'}}{{item.merged ? ' · 两班连排' : ''}}</view>
         </view>
         <view class="pill {{item.status}}">{{item.statusText}}</view>
       </view>
@@ -56,8 +56,14 @@
       <view class="card-title"><view class="card-bar"></view>班次评价</view>
       <view class="rate-reset" wx:if="{{ratingTarget && myStars}}" bindtap="reRate">重评</view>
     </view>
-    <view class="card-desc">给这一班的忙碌程度打个分，帮大家下次选班时做参考</view>
+    <view class="card-desc">给这一班的忙碌程度打个分，帮大家下次选班时做参考（两班连排时评价仍然分开）</view>
     <block wx:if="{{ratingTarget}}">
+      <scroll-view class="rate-switch" wx:if="{{ratingOptions.length > 1}}" scroll-x="true">
+        <view class="rate-chip {{item.active ? 'on' : ''}}" wx:for="{{ratingOptions}}" wx:key="key" data-slot="{{item.slotId}}" bindtap="switchRatingTarget">
+          <text class="rate-chip-text">{{item.slotLabel}}</text>
+          <text class="rate-chip-mark" wx:if="{{item.rated}}">已评</text>
+        </view>
+      </scroll-view>
       <view class="pig-picker">
         <view
           class="pig-item {{lv.value === myStars ? 'on' : ''}}"

@@ -48,10 +48,12 @@ Page({
   data: {
     userName: '',
     todayText: '',
-    todayShifts: [],
+    todayShifts: [],          // 逐班（评价用）
+    todaySegments: [],        // v8.12.0 连续两班合并后的「值班段」（打卡用）
     monthly: { shiftCount: 0, totalHours: 0, totalPay: 0, year: '', month: '' },
     // v7.3 班次评价（v7.7 星级改 emoji 表达）
     ratingTarget: null,        // 可评价的班次 { date, day, slotId, slotLabel }
+    ratingOptions: [],         // v8.12.0 今天各班次（评价仍按班次分开，可切换）
     myStars: 0,                // 我已选的等级（1-5）
     myEmoji: '',               // 当前等级的 emoji
     myLabel: '',               // 当前等级的文案
@@ -136,12 +138,32 @@ Page({
           slot: s.slotId || s.slot,
           slotLabel: s.slotLabel || slotLabel(s.slotId || s.slot),
           status: s.status || 'pending',
-          statusText: s.statusText || '未签到'
+          statusText: s.statusText || '未签到',
+          startMin: typeof s.startMin === 'number' ? s.startMin : -1,
+          endMin: typeof s.endMin === 'number' ? s.endMin : -1
         }))
-      const btn = this.checkButtonState(todayShifts)
+      // v8.12.0：连续两班合并成一段，只签到一次、只签退一次
+      // （后端还没上线的旧版本没有 segments，这里按单班兜底，功能不受影响）
+      const todaySegments = (data.segments || []).length
+        ? data.segments.map(s => ({
+            key: s.id || ((s.date || '') + '_' + (s.slotId || '')),
+            day: s.day || '',
+            date: s.date || '',
+            slot: s.slotId || '',
+            slots: s.slotIds || [],
+            slotLabel: s.slotLabel || s.label || '',
+            merged: !!s.merged,
+            status: s.status || 'pending',
+            statusText: s.statusText || '未签到',
+            startMin: typeof s.startMin === 'number' ? s.startMin : -1,
+            endMin: typeof s.endMin === 'number' ? s.endMin : -1
+          }))
+        : this.segmentsFromShifts(todayShifts)
+      const btn = this.checkButtonState(todaySegments)
       this.setData({
         todayText: (data.date || '') + ' ' + (data.weekday || ''),
         todayShifts,
+        todaySegments,
         checkState: btn.checkState,
         checkBtnImg: btn.checkBtnImg,
         checkHint: btn.checkHint
@@ -149,6 +171,22 @@ Page({
     } catch (e) {
       toast(e.message || '加载失败')
     }
+  },
+  // v8.12.0：旧版后端没有 segments 时，把单班列表兜底成「值班段」列表
+  segmentsFromShifts(shifts) {
+    return (shifts || []).map(s => ({
+      key: s.key,
+      day: s.day,
+      date: s.date,
+      slot: s.slot,
+      slots: [s.slot],
+      slotLabel: s.slotLabel,
+      merged: false,
+      status: s.status,
+      statusText: s.statusText,
+      startMin: s.startMin,
+      endMin: s.endMin
+    }))
   },
   // v8.0：由今日班次状态算出大圆钮的样子（签到 ↔ 签退 共用一个位置）
   checkButtonState(shifts) {
@@ -219,12 +257,31 @@ Page({
       })
       candidates.sort((a, b) => String(a.date).localeCompare(String(b.date)))
 
-      // 优先级：今天的第一班 → 本周最近的未评价班次 → 本周最近的班次 → 最近一条历史评价
-      const todayShifts = todayData.shifts || []
+      // v8.12.0：评价目标改成「离自己最近的一次值班」
+      //   今天有多班 → 按「离现在的时间距离」最近的一班；
+      //   最近那班还没评价 → 优先评价它；全都评价过了 → 展示最近的那次（可重评）。
+      //   两班连排时评价仍然按班次分开（下面的 ratingOptions 就是切换用的）。
+      const todayShifts = (todayData.shifts || []).map(s => ({
+        date: s.date || '',
+        day: s.day || '',
+        slotId: s.slotId || s.slot,
+        slotLabel: s.slotLabel || slotLabel(s.slotId || s.slot),
+        startMin: typeof s.startMin === 'number' ? s.startMin : -1,
+        endMin: typeof s.endMin === 'number' ? s.endMin : -1
+      }))
+      const nowMin = this.nowMinutes()
+      const ranked = todayShifts.map(s => {
+        const item = Object.assign({}, s)
+        item.dist = this.distanceToShift(s, nowMin)
+        return item
+      })
+      ranked.sort((a, b) => a.dist - b.dist || (a.startMin < 0 ? 0 : a.startMin) - (b.startMin < 0 ? 0 : b.startMin))
+
       let target = null
-      if (todayShifts.length) {
-        const s0 = todayShifts[0]
-        target = { date: s0.date || '', day: s0.day || '', slotId: s0.slotId || s0.slot, slotLabel: s0.slotLabel || '' }
+      if (ranked.length) {
+        const unrated = ranked.filter(s => !ratedSet[keyOf(s)])
+        const picked = unrated.length ? unrated[0] : ranked[0]
+        target = { date: picked.date, day: picked.day, slotId: picked.slotId, slotLabel: picked.slotLabel }
       } else {
         const unrated = candidates.filter(c => !ratedSet[keyOf(c)])
         if (unrated.length) target = unrated[unrated.length - 1]
@@ -234,29 +291,78 @@ Page({
           target = { date: mine.date, day: mine.day, slotId: mine.slotId, slotLabel: '' }
         }
       }
-      let myStars = 0
-      if (target) {
-        const hit = myRatings.find(r => keyOf(r) === keyOf(target))
-        if (hit) myStars = hit.stars || 0
-      }
+
       const slotAverages = myData.slotAverages || {}
-      const agg = target ? slotAverages[target.day + '|' + target.slotId] : null
-      const myLv = busyLevel(myStars)
-      const avgLv = busyLevel(agg ? agg.avg : 0)
-      this.setData({
-        ratingTarget: target,
-        myStars: myStars,
-        myEmoji: myLv.emoji,
-        myLabel: myLv.label,
-        myPig: myLv.img,
-        slotAvg: agg ? agg.avg : null,
-        slotCount: agg ? agg.count : 0,
-        avgEmoji: agg ? avgLv.emoji : '',
-        avgPig: agg ? avgLv.img : ''
-      })
+      this._myRatings = myRatings
+      this._slotAverages = slotAverages
+      // 今天每一班都做成可切换的选项（两班连排时评价依旧分开）
+      const options = ranked.map(s => ({
+        key: keyOf(s),
+        date: s.date,
+        day: s.day,
+        slotId: s.slotId,
+        slotLabel: s.slotLabel,
+        rated: !!ratedSet[keyOf(s)],
+        active: false
+      }))
+      if (target) {
+        options.forEach(o => {
+          if (o.date === target.date && o.slotId === target.slotId) o.active = true
+        })
+      }
+      this.applyRatingTarget(target, myRatings, slotAverages, options)
     } catch (e) {
       console.error('loadRating', e)
     }
+  },
+  // v8.12.0：把评价目标套到界面上（我的等级 + 该时段平均分）
+  applyRatingTarget(target, myRatings, slotAverages, options) {
+    const list = myRatings || this._myRatings || []
+    const averages = slotAverages || this._slotAverages || {}
+    let myStars = 0
+    if (target) {
+      const hit = list.find(r => r.date === target.date && r.day === target.day && r.slotId === target.slotId)
+      if (hit) myStars = hit.stars || 0
+    }
+    const agg = target ? averages[target.day + '|' + target.slotId] : null
+    const myLv = busyLevel(myStars)
+    const avgLv = busyLevel(agg ? agg.avg : 0)
+    this.setData({
+      ratingTarget: target,
+      ratingOptions: options || this.data.ratingOptions || [],
+      myStars: myStars,
+      myEmoji: myLv.emoji,
+      myLabel: myLv.label,
+      myPig: myLv.img,
+      slotAvg: agg ? agg.avg : null,
+      slotCount: agg ? agg.count : 0,
+      avgEmoji: agg ? avgLv.emoji : '',
+      avgPig: agg ? avgLv.img : ''
+    })
+  },
+  // v8.12.0：切换要评价的班次
+  switchRatingTarget(e) {
+    const slotId = e.currentTarget.dataset.slot
+    const options = this.data.ratingOptions || []
+    const hit = options.find(o => o.slotId === slotId)
+    if (!hit) return
+    const target = { date: hit.date, day: hit.day, slotId: hit.slotId, slotLabel: hit.slotLabel }
+    const next = options.map(o => Object.assign({}, o, { active: o.slotId === slotId }))
+    this.applyRatingTarget(target, this._myRatings, this._slotAverages, next)
+  },
+  // v8.12.0：当前时间（分钟）
+  nowMinutes() {
+    const d = new Date()
+    return d.getHours() * 60 + d.getMinutes()
+  },
+  // v8.12.0：班次与「现在」的时间距离（0 = 正在进行）
+  distanceToShift(shift, nowMin) {
+    const st = shift.startMin
+    const en = shift.endMin
+    if (st < 0 || en < 0) return 9999
+    if (nowMin >= st && nowMin <= en) return 0
+    if (nowMin < st) return st - nowMin
+    return nowMin - en
   },
   // v7.5：重评 —— 清除当前这条评价，回到未评价状态后可重新打分
   async reRate() {
